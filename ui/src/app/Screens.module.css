@@ -8,18 +8,6 @@
   min-width: 0;
 }
 
-.head {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-6);
-  padding: var(--space-16) var(--space-20) var(--space-12);
-}
-
-.screen[data-shell='desktop'] .head {
-  padding: var(--space-16) var(--space-20) var(--space-8);
-}
-
 /* A heading takes focus when its screen arrives, so a screen reader reads
  * where you are; it is not a control, so it draws no ring. Its words wrap,
  * never clip. */
@@ -32,7 +20,7 @@
   outline: none;
 }
 
-/* "A desk job" and "not found": a name, a line, one way on. */
+/* "Not found": a name, a line, one way on. */
 .message {
   align-items: flex-start;
   gap: var(--space-12);
@@ -40,32 +28,15 @@
   max-width: 560px;
 }
 
-.screen[data-shell='desktop'].message {
-  padding: var(--space-48) var(--space-32);
+@media (min-width: 900px) and (min-height: 560px) {
+  .message {
+    padding: var(--space-48) var(--space-32);
+  }
 }
 
 .line {
   color: var(--t2);
   overflow-wrap: anywhere;
-}
-
-/* A desk job's line on where the phone shows the same thing, and its link under it (FX5c, WR22): underlined words,
-   on a target a finger can take (48 px tall, never narrower than 48 px). */
-.also {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-
-.alsoLink {
-  display: inline-flex;
-  align-items: center;
-  min-height: 48px;
-  min-width: 48px;
-  color: var(--t1);
-  font-weight: var(--weight-semibold);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 /* The gray button (the kit's 52 px button), as a link: it goes somewhere, it changes nothing. */

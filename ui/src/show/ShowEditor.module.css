@@ -14,6 +14,17 @@
   flex-direction: column;
 }
 
+/* The editor's top line: its trail at the left, its own Undo at the right; they wrap on a narrow screen. */
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-16);
+  padding: var(--space-8) var(--space-16);
+  border-bottom: 1px solid var(--line); /* not text: the line's edge */
+}
+
 .hide {
   position: absolute;
   left: -10000px;
@@ -573,4 +584,33 @@
 .rehearsalLabel {
   color: var(--t2);
   white-space: nowrap;
+}
+
+/* Last, so it wins over the rules above it in source order. */
+/* A phone or a narrow window: the pictures and the transport, then the settings, then the timeline, one under another;
+   the editor scrolls as a page. */
+@media (max-width: 899.98px) {
+  .editor {
+    overflow-y: auto;
+  }
+
+  .upper {
+    flex: none;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    padding: var(--space-8);
+  }
+
+  .houses {
+    height: max(240px, 45dvh);
+  }
+
+  .panel {
+    max-height: 70dvh;
+  }
+
+  .lower {
+    flex: none;
+    min-height: 360px;
+  }
 }

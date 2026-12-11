@@ -52,8 +52,10 @@
     border-color var(--dur-step);
 }
 
-:global(html[data-shell='desktop']) .input {
-  min-height: 40px;
+@media (pointer: fine) {
+  .input {
+    min-height: 40px;
+  }
 }
 
 .withIcon {

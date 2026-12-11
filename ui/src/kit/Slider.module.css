@@ -28,9 +28,11 @@
   user-select: none;
 }
 
-:global(html[data-shell='desktop']) .track {
-  --h: 28px;
-  --k: 24px;
+@media (pointer: fine) {
+  .track {
+    --h: 28px;
+    --k: 24px;
+  }
 }
 
 /* The bar: --track-color, filled with --fill from --lo to --hi. */
@@ -135,16 +137,20 @@
   text-align: right;
 }
 
-:global(html[data-shell='desktop']) .name {
-  font-size: var(--type-m-size);
-  line-height: var(--type-m-line);
+@media (pointer: fine) {
+  .name {
+    font-size: var(--type-m-size);
+    line-height: var(--type-m-line);
+  }
 }
 
-:global(html[data-shell='desktop']) .value {
-  font-family: var(--text);
-  font-weight: var(--weight-semibold);
-  font-size: var(--type-m-size);
-  line-height: var(--type-m-line);
+@media (pointer: fine) {
+  .value {
+    font-family: var(--text);
+    font-weight: var(--weight-semibold);
+    font-size: var(--type-m-size);
+    line-height: var(--type-m-line);
+  }
 }
 
 .off .name,
@@ -164,9 +170,11 @@
   color: var(--t3);
 }
 
-:global(html[data-shell='desktop']) .ends {
-  font-size: var(--type-m-size);
-  line-height: var(--type-m-line);
+@media (pointer: fine) {
+  .ends {
+    font-size: var(--type-m-size);
+    line-height: var(--type-m-line);
+  }
 }
 
 .ends.three > :nth-child(2) {

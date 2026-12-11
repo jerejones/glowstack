@@ -10,7 +10,7 @@
 // your own (the raw patterns). Favorites comes first when there are any.
 // A search finds by name and by tag, whatever the chip.
 
-import type { LibraryLook } from '../api/model.ts';
+import type { HouseLook, LibraryLook } from '../api/model.ts';
 import { count } from '../words.ts';
 
 /** The MIME type a look carries while dragged from Looks onto the house or show timeline. */
@@ -87,4 +87,15 @@ export function noMatch(f: Filter, query: string, total: number): { title: strin
     line: `You searched your ${where}. There are ${count(total)} looks in all.`,
     wider: `Search all ${count(total)} looks`,
   };
+}
+
+/**
+ * onWords is what Looks says of a saved look that is on the house (S38): "On the house now" when any of it shows,
+ * or, when a newer look covers it everywhere, that it is on and hidden, under which look. Null when it is not on.
+ */
+export function onWords(on: readonly Pick<HouseLook, 'showing' | 'hidden_by'>[], w: { on: string; hidden: (under: string) => string }): string | null {
+  if (on.length === 0) return null;
+  if (on.some((l) => l.showing !== 'hidden')) return w.on;
+  const under = on.flatMap((l) => l.hidden_by ?? []).map((x) => x.name);
+  return w.hidden([...new Set(under)].join(' and '));
 }

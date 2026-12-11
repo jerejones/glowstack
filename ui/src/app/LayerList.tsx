@@ -5,9 +5,8 @@
 // The house model's drawing layers as switches (FX8): one row a layer, its
 // name in words (layers.ts, layerLabel) and its state in words beside the
 // switch ("Shown", "Hidden"); then, only while something differs from how
-// the site config marks them, one row that puts every layer back. The
-// desk's "Show" menu on the studio's picture (ShowLayers.tsx) and This
-// phone draw this same list. A switch changes this device's pictures at
+// the site config marks them, one row that puts every layer back. This
+// phone draws it. A switch changes this device's pictures at
 // once and nothing else: nothing is sent.
 
 import { useRef } from 'react';

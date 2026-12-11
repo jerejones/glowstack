@@ -397,6 +397,20 @@
   text-align: start;
 }
 
+/* A phone or a narrow window: the ribbon beside the name, and the times, days and status under the name. */
+@media (max-width: 899px) {
+  .itemMain {
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: var(--space-2) var(--space-12);
+  }
+
+  .itemTimes,
+  .itemDays,
+  .itemStatus {
+    grid-column: 2;
+  }
+}
+
 .itemMain[data-hovered] {
   background: var(--s2);
 }

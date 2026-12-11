@@ -51,10 +51,8 @@ import { HouseOutline, Waiting } from './Shape.tsx';
 import styles from './HouseStage.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
-import { vars } from '../styles/vars.ts';
 import { KeyMark } from './KeyMark.tsx';
 import { changeChoice, kept, siteKey, useChoice } from './layers.ts';
-import { ShowLayers } from './ShowLayers.tsx';
 
 /** What the renderer is: still being made, ready, or not to be had (and why). */
 type Renderer = { kind: 'pending' } | { kind: 'ready'; house: House } | { kind: 'none'; why: Why };
@@ -302,8 +300,6 @@ export function middlesOf(g: Geometry): { strip: number; at: [number, number, nu
  */
 export interface HouseStageProps {
   shell: Shell;
-  /** The picture's height on the phone, in px, where the screen fits it to what is under it (Tonight: FX1b, P8, P38); 260 when not given. */
-  stageHeight?: number | undefined;
   /**
    * view: a Workshop view (W2a): no frames are asked for, and the strips are drawn in `ink`. rehearsal: the
    * rehearsal of the show `of` (the show editor, decision 32), drawn as tried on; a picture of one show's rehearsal
@@ -393,11 +389,9 @@ export interface HouseStageProps {
    * corner, a phone job whose controls are all 56 px; the Workshop's views, Places and Travel paths; the phone's Why).
    */
   cornerReset?: boolean;
-  /** The "Show" menu of the model's drawing layers on the picture's bottom left corner (FX8: the studio's picture); every picture follows the choice. */
-  layersMenu?: boolean;
 }
 
-export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', home = null, covered = null, overlay, legend, className, onPick, onMiss, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keyOneLine = false, keysLabel, keyLinks, keyKinds, label: named, of, onOverlay, onKey, cornerReset = false, place, layersMenu = false }: HouseStageProps) {
+export function HouseStage({ shell, show = 'house', ink, lightInk = null, side = 'front', home = null, covered = null, overlay, legend, className, onPick, onMiss, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keyOneLine = false, keysLabel, keyLinks, keyKinds, label: named, of, onOverlay, onKey, cornerReset = false, place }: HouseStageProps) {
   // What this picture asks the feed for: its show is its own for its whole life (decision 31).
   const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -939,7 +933,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   const label = [named ?? WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', keysLabel ?? WORDS.houseKeys].filter(Boolean).join(' ');
 
   const stage = (
-    <div ref={stageRef} className={styles.stage} data-fallback={view.kind === 'fallback' || undefined} style={vars({ '--stage-h': stageHeight ? `${stageHeight}px` : '260px' })}>
+    <div ref={stageRef} className={styles.stage} data-fallback={view.kind === 'fallback' || undefined}>
       {/* A view's overlay (its marks over the picture, never a control's siblings) is drawn inside the stage, raised
           over the canvas: the stage keeps one place in the page whether a screen gives an overlay or not, so a change of
           view that adds or drops one never remounts the stage and its canvas (HS; FX3a's WS32). */}
@@ -957,13 +951,6 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
       {onOverlay && drawn && <div ref={onOverlay} className={styles.handles} data-house-overlay />}
       {/* With no key line of its own, where the screen asks (the show editor's pictures), Reset view sits on the
           picture's corner once moved. */}
-      {/* FX8: the model's layers, on the picture's own corner (as the show editor's Reset view is), out of every line's
-          flow, so it moves nothing in any arrangement of the key line. */}
-      {layersMenu && drawn && modelLayers && modelLayers.length > 0 && (
-        <div className={styles.layersOn} data-layers-on>
-          <ShowLayers site={layerSite} layers={modelLayers} />
-        </div>
-      )}
       {cornerReset && !keyLine && moved && drawn && (
         <Button className={cx(text.m, styles.reset, styles.resetOn)} onPress={() => houseRef.current?.resetView()}>
           {WORDS.resetView}
@@ -979,7 +966,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   );
 
   return (
-    <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-fill={fill || undefined} data-key-below={keyBelow || undefined} data-key-one-line={(keyOneLine && shell !== 'phone') || undefined} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
+    <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-fill={fill || undefined} data-key-below={keyBelow || undefined} data-key-one-line={shell === 'phone' || keyOneLine || undefined} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
       {/* The stage is always this one element here, with its overlay inside it, and the list that stands in for the
           picture inside it too, over the canvas, which keeps its size: the renderer draws there again once a later
           site loads. */}

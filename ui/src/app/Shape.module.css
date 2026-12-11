@@ -171,8 +171,7 @@
   border: 1px solid var(--line); /* not text: a panel's hairline */
 }
 
-/* The studio: Looks on the left, the house, the stack along the bottom. */
-.studio,
+/* The show editor: the house and its inspector, the stack along the bottom. */
 .editor {
   display: grid;
   grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);

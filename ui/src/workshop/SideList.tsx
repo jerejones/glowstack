@@ -2,9 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The Workshop's side navigation list, shared by every Workshop desk page.
-// Kept out of WorkshopPage.tsx so the lazy-loaded desk pages do not form a
-// circular dependency back to their router.
+// The Workshop's side navigation list, beside Places, Schedule and Travel
+// paths on a wide screen (hidden on a narrow one: Desk.module.css).
 
 import type { ReactNode } from 'react';
 import { Link } from '../app/Link.tsx';

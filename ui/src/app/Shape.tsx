@@ -156,24 +156,6 @@ function Gray({ kind, picture, still }: { kind: Kind; picture: ReactNode; still:
           <Pills n={3} tall />
         </div>
       )}
-      {kind === 'studio' && (
-        <div className={styles.studio}>
-          <div className={cx(styles.panel, styles.side)}>
-            <Line w="s" />
-            <Pills n={3} />
-            <Rows n={5} />
-          </div>
-          {house}
-          <div className={styles.stack}>
-            {range(4).map((i) => (
-              <div key={i} className={styles.stackRow}>
-                <Line w={i === 2 ? 'l' : 'm'} />
-                <i className={styles.cells} />
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
       {kind === 'editor' && (
         <div className={styles.editor}>
           <House />

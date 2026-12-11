@@ -77,6 +77,17 @@
   }
 }
 
+/* A phone or a narrow window: the list, the house and the panel one under another. */
+@media (max-width: 899.98px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .panel {
+    grid-column: auto;
+  }
+}
+
 .rows {
   display: flex;
   flex-direction: column;
@@ -191,6 +202,13 @@
   border-radius: var(--radius-pill);
   color: var(--t2);
   font-weight: var(--weight-semibold);
+}
+
+/* A touch screen's target. */
+@media (pointer: coarse) {
+  .side {
+    min-height: var(--hit-phone);
+  }
 }
 
 .side[aria-pressed='true'] {

@@ -15,9 +15,11 @@
   background: var(--s2);
 }
 
-:global(html[data-shell='desktop']) .group {
-  padding: 3px;
-  border-radius: min(var(--radius-pill), 18px);
+@media (pointer: fine) {
+  .group {
+    padding: 3px;
+    border-radius: min(var(--radius-pill), 18px);
+  }
 }
 
 /* A segment: 44 px on the phone, 30 at a desk (its check's slot and padding make it at least that). Its width
@@ -42,8 +44,10 @@
   transition: background-color var(--dur-step);
 }
 
-:global(html[data-shell='desktop']) .seg {
-  min-height: 30px;
+@media (pointer: fine) {
+  .seg {
+    min-height: 30px;
+  }
 }
 
 .equal .seg {

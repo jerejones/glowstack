@@ -26,8 +26,10 @@
   padding: 0 var(--space-16);
 }
 
-.slot[data-shell='desktop'] {
-  padding: 0 var(--space-20);
+@media (min-width: 900px) and (min-height: 560px) {
+  .slot {
+    padding: 0 var(--space-20);
+  }
 }
 
 /* Holding the bar, the slot is opaque up to its top edge, so nothing that

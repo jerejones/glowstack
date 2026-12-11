@@ -263,16 +263,20 @@
   align-self: flex-start;
 }
 
-:global(html[data-shell='desktop']) .unitLine {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
+@media (pointer: fine) {
+  .unitLine {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+  }
 }
 
-:global(html[data-shell='desktop']) .unitLine > * {
-  flex: 0 1 auto;
-  min-width: 0;
+@media (pointer: fine) {
+  .unitLine > * {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
 }
 
 /* A word of the try-on sentence: outlined, in display type (desk.css's .tok, ui.css's 44 px form). */
@@ -296,12 +300,14 @@
   transition: background-color var(--dur-step);
 }
 
-:global(html[data-shell='desktop']) .token {
-  min-height: 30px;
-  padding: 0 var(--space-10);
-  border-radius: var(--radius-10);
-  font-size: var(--type-b-size);
-  line-height: var(--type-b-line);
+@media (pointer: fine) {
+  .token {
+    min-height: 30px;
+    padding: 0 var(--space-10);
+    border-radius: var(--radius-10);
+    font-size: var(--type-b-size);
+    line-height: var(--type-b-line);
+  }
 }
 
 .tokenWords {

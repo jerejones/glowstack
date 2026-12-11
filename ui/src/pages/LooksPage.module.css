@@ -1,0 +1,54 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+/* The heading, its close (Manage looks, adding to a try-on) and the place chip on a line of its own under it. */
+.head {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-10);
+  padding: var(--space-16) var(--space-16) var(--space-8) var(--space-20);
+}
+
+.title {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* "for Porch ×": the only "where" on the screen, a chosen fill; one tap clears it. */
+.for {
+  flex-basis: auto;
+  order: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: var(--hit-phone);
+  padding: 0 var(--space-10) 0 var(--space-14);
+  border-radius: var(--radius-pill);
+  background: var(--t1);
+  color: var(--on-chosen);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.for[data-hovered] {
+  background: var(--chosen-hover);
+}
+
+.for[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}

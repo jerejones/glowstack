@@ -2,21 +2,18 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// What both shells share about a route: which page a location is, its
-// heading, focus and the title when it changes, and the three screens
-// every route can fall back on: a placeholder for a screen not built
-// yet, "a desk job" and "not found".
+// What the shell knows about a route: which page a location is, its
+// heading, focus and the title when it changes, and the screen every route
+// can fall back on: "not found".
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { loadSite } from '../api/site.ts';
 import type { Site } from '../api/model.ts';
-import { WORDS } from '../words.ts';
 import { needsSite } from './check.ts';
 import { Link } from './Link.tsx';
 import type { Location } from './router.ts';
-import { deskJob, notFound, pageOf, type Message as MessageWords, type Page } from './page.ts';
-import { documentTitle, match, type Shape as Kind, type Shell } from './routes.ts';
-import { Shape } from './Shape.tsx';
+import { notFound, pageOf, type Message as MessageWords, type Page } from './page.ts';
+import { documentTitle, match } from './routes.ts';
 import { useTopic } from '../api/useTopic.ts';
 import styles from './Screens.module.css';
 import text from '../styles/type.module.css';
@@ -25,7 +22,7 @@ import { cx } from '../styles/cx.ts';
 export { pageKey, pageTitle, type Page } from './page.ts';
 
 /** usePage says which page a location is, looking up the ids it names (pageOf). */
-export function usePage(loc: Location, shell: Shell): Page {
+export function usePage(loc: Location): Page {
   const m = useMemo(() => match(loc.parts, loc.search), [loc.parts, loc.search]);
   const wantSite = m !== null && needsSite(m);
   const [site, setSite] = useState<Site | null>(null);
@@ -40,7 +37,7 @@ export function usePage(loc: Location, shell: Shell): Page {
   }, [wantSite, site]);
   // A look's light path and list of places are named by the look, from the house topic.
   const looks = useTopic('house')?.looks ?? null;
-  return pageOf(m, loc.parts.join('/'), site, shell, looks);
+  return pageOf(m, loc.parts.join('/'), site, looks);
 }
 
 // Focus moves to the new screen's heading when the screen changes, never
@@ -103,39 +100,12 @@ export function Heading({ className, children }: { className: string | undefined
   );
 }
 
-const titleStyle = (shell: Shell) => (shell === 'phone' ? text.d1 : text.d2);
-
-/**
- * Placeholder is a screen a later slice builds: its name, one line, and its
- * shape in gray, with the live picture of the house in it where given.
- */
-export function Placeholder({ title, shape, shell, lead, picture }: { title: string; shape: Kind; shell: Shell; lead?: ReactNode; picture?: ReactNode }) {
+/** Message is one screen with a name, a line and one way on: "not found", or a thing that is gone. */
+export function Message({ title, line, to, action }: MessageWords) {
   return (
-    <div className={styles.screen} data-shell={shell}>
-      <header className={styles.head}>
-        {lead}
-        <Heading className={titleStyle(shell)}>{title}</Heading>
-        <p className={text.m}>{WORDS.notBuilt}</p>
-      </header>
-      <Shape kind={shape} picture={picture} still />
-    </div>
-  );
-}
-
-/** Message is one screen with a name, a line and one way on: "a desk job" and "not found". */
-export function Message({ title, line, to, action, also, shell }: MessageWords & { shell: Shell }) {
-  return (
-    <div className={cx(styles.screen, styles.message)} data-shell={shell}>
+    <div className={cx(styles.screen, styles.message)}>
       <Heading className={text.d1}>{title}</Heading>
       <p className={cx(text.b, styles.line)}>{line}</p>
-      {also && (
-        <div className={styles.also} data-desk-job-also>
-          <p className={cx(text.b, styles.line)}>{also.line}</p>
-          <Link to={also.to} className={cx(text.b, styles.alsoLink)}>
-            {also.action}
-          </Link>
-        </div>
-      )}
       <Link to={to} className={cx(text.b, styles.action)}>
         {action}
       </Link>
@@ -143,12 +113,7 @@ export function Message({ title, line, to, action, also, shell }: MessageWords &
   );
 }
 
-/** DeskJob is a page the phone does not do: its name, that it is done at a desk, and the way back (page.ts, deskJob). */
-export function DeskJob({ title, path }: { title: string; path?: string }) {
-  return <Message {...deskJob(title, path)} shell="phone" />;
-}
-
 /** NotFound is a page that is not there: what is missing, and the way back (page.ts, notFound). */
-export function NotFound({ page, shell }: { page: Exclude<Page, { kind: 'page' }>; shell: Shell }) {
-  return <Message {...notFound(page, shell)} shell={shell} />;
+export function NotFound({ page }: { page: Exclude<Page, { kind: 'page' }> }) {
+  return <Message {...notFound(page)} />;
 }

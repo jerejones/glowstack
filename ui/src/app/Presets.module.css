@@ -1,0 +1,230 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Looks, a panel over the house's left edge (desk.css .panel): 300 px
+ * wide, 264 in the narrow arrangement; the list scrolls inside it and
+ * ends above the footer, under a fade (standing difference 4). */
+.panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  padding-top: var(--space-12);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-20);
+  background: var(--panel);
+  /* Too short for its parts (large text, a long "Looks for" title), it scrolls as a whole rather than run past its band. */
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: 0 18px var(--space-10);
+}
+
+.title {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chips {
+  flex: none;
+  padding: 0 var(--space-16) var(--space-8);
+}
+
+.listWrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 64px;
+  display: flex;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 var(--space-8);
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.item {
+  display: block;
+  container: look-item / inline-size;
+}
+
+/* A look and its manage menu beside it (D3c). */
+.itemRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.itemMain {
+  flex: 1;
+  min-width: 0;
+}
+
+.itemMenu {
+  flex: none;
+}
+
+.error {
+  margin: 0;
+  padding: 0 var(--space-12) var(--space-6);
+  color: var(--bad);
+}
+
+/* Room under the last row, to scroll it clear of the fade (in the list, so the list can still shrink to nothing). */
+.item:last-child {
+  padding-bottom: var(--space-24);
+}
+
+/* The fade over the list's last rows, ending at the footer's line. */
+.fade {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 0;
+  height: 28px;
+  background: linear-gradient(to bottom, var(--bg-clear), var(--s1) 90%); /* not text: the list fading out above the footer */
+  pointer-events: none;
+}
+
+.foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4) var(--space-8);
+  min-height: 44px;
+  padding: var(--space-4) var(--space-12) var(--space-4) var(--space-20);
+  border-top: 1px solid var(--line); /* not text: the footer's hairline */
+}
+
+/* The hint on one line (FX2b, SB36): its own line above the buttons, cut short where the panel is narrower. */
+.hint {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--t2);
+}
+
+.all {
+  flex: none;
+}
+
+/* The chosen place's lights not all showing (S1): one line under the title, with Why? to its light path. */
+.placeWhy {
+  margin: 0;
+  padding: 0 var(--space-20) var(--space-8);
+  color: var(--t2);
+}
+
+.whyLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: underline;
+}
+
+/* A show's button that opens it in the show editor, beside its row's manage menu (WP20). */
+.edit {
+  flex: none;
+}
+
+/* A show's row where the Looks panel is narrow (FX2d, FX2c review 2's N1: at 1024 px its name had 16 px and the row was
+   426 px tall): Edit takes a line of its own under the name, at the words' start, and the name keeps the row's width
+   beside the menu. */
+@container look-item (max-width: 22rem) {
+  .itemRow:has(.edit) {
+    flex-wrap: wrap;
+  }
+
+  .edit {
+    order: 3;
+    flex-basis: 100%;
+    padding: 0 0 var(--space-6) calc(var(--space-12) + 64px + var(--space-12));
+  }
+}
+
+/* Narrower still, the row draws its picture above the name: Edit starts where the name does. */
+@container look-item (max-width: 17rem) {
+  .edit {
+    padding-left: var(--space-12);
+  }
+}
+
+.under {
+  flex: none;
+  padding: 0 18px var(--space-10);
+}
+
+/* The filter row with its visible label in its line, when the screen asks (the show editor's TB16). */
+.chipsLabelled {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.chipsLabelled > :last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.chipsLabel {
+  flex: none;
+  color: var(--t2);
+}
+
+/* The search (the Looks page's): over the chips, its clear button inside the field's right end. */
+.search {
+  position: relative;
+  flex: none;
+  padding: 0 var(--space-16) var(--space-8);
+}
+
+.clear {
+  position: absolute;
+  right: var(--space-16);
+  top: 0;
+}
+
+/* An empty list: what it is, and the ways on. */
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-16) var(--space-20);
+}
+
+.emptyTitle {
+  margin: 0;
+  font-weight: var(--weight-semibold);
+}
+
+.emptyLine {
+  margin: 0;
+  color: var(--t2);
+}
+
+.emptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}

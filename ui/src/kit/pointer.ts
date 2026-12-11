@@ -4,7 +4,7 @@
 
 // A pointer press on a control, with plain pointer events: the control's
 // onPointerDown starts it with a pure adapter (a reducer from the pointer's
-// events to effects: swipe.ts, barEnd.ts, tapHold.ts, usePointerDrag's
+// events to effects: swipe.ts, tapHold.ts, usePointerDrag's
 // rule), and the window's move, up and cancel drive it until it ends. A
 // drag captures the pointer on its element (setPointerCapture). The window
 // losing focus, Escape, or the control going inert or away ends it,

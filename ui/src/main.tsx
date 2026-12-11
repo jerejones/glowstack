@@ -4,7 +4,7 @@
 
 // Boot: pin the page to its mount, start the router and the connection
 // (the socket, api/socket.ts, whose store the shells read through
-// api/useTopic.ts), and draw the app (app/App.tsx picks the shell).
+// api/useTopic.ts), and draw the app (app/App.tsx, one shell for every screen).
 import { whyNotReady } from './app/ready.ts';
 import './styles/tokens.css';
 import './styles/fonts.css';

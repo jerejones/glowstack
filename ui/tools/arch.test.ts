@@ -26,7 +26,7 @@ export * as f from './f.ts';
 import x from 'react';
 const g = lazy(() => import('./g.tsx'));
 const gTpl = lazy(() => import(\`./tpl.tsx\`));
-const dynamicTpl = import(\`./pages/\${"../studio/b"}.tsx\`);
+const dynamicTpl = import(\`./pages/\${"../show/b"}.tsx\`);
 const interp = \`before \${await import('./interp.ts')} \${\`nested \${(() => { return import('./nested.ts'); })()}\`} after\`;
 // import h from './h.ts';
 /* import('./i.ts') */
@@ -55,7 +55,7 @@ test('arch: clean layered DAG passes', () => {
     ['src/api/client.ts', 'export const send = () => {};'],
     ['src/kit/Button.tsx', 'import { cx } from "../styles/cx.ts"; import { send } from "../api/client.ts"; export const Button = () => [cx, send];'],
     ['src/app/Page.tsx', 'import { Button } from "../kit/Button.tsx"; export const Page = () => Button;'],
-    ['src/phone/Home.tsx', 'import { Page } from "../app/Page.tsx"; export const Home = () => Page;'],
+    ['src/pages/Home.tsx', 'import { Page } from "../app/Page.tsx"; export const Home = () => Page;'],
   ]);
   assert.deepEqual(problems, []);
 });
@@ -80,19 +80,19 @@ test('arch: enforces layer boundaries and feature isolation', () => {
   const problems = check([
     ['src/api/commands.ts', 'import { x } from "../kit/setting.ts"; export const c = x;'],
     ['src/kit/setting.ts', 'export const x = 1;'],
-    ['src/studio/Panel.tsx', 'import { y } from "../phone/Adjust.tsx"; export const P = y;'],
-    ['src/phone/Adjust.tsx', 'export const y = 2;'],
+    ['src/show/Panel.tsx', 'import { y } from "../pages/Adjust.tsx"; export const P = y;'],
+    ['src/pages/Adjust.tsx', 'export const y = 2;'],
   ]);
   assert.equal(problems.length, 2);
   assert.match(problems[0]!, /api\/commands\.ts -> kit\/setting\.ts/);
-  assert.match(problems[1]!, /studio\/Panel\.tsx -> phone\/Adjust\.tsx/);
+  assert.match(problems[1]!, /show\/Panel\.tsx -> pages\/Adjust\.tsx/);
 });
 
 test('arch: shrink-only allowlists reject stale entries', () => {
   const problems = check(
     [['src/api/a.ts', 'export const a = 1;']],
-    { debtEdges: { 'studio/A.tsx -> phone/B.tsx': 'gone' } },
+    { debtEdges: { 'show/A.tsx -> pages/B.tsx': 'gone' } },
   );
   assert.equal(problems.length, 1);
-  assert.match(problems[0]!, /DEBT_EDGES lists 'studio\/A\.tsx -> phone\/B\.tsx'/);
+  assert.match(problems[0]!, /DEBT_EDGES lists 'show\/A\.tsx -> pages\/B\.tsx'/);
 });

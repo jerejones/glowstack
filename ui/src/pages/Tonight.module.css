@@ -1,0 +1,769 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Tonight (p-tonight, p-tonight-busy, p-tonight-empty). The screen fills
+ * the column above the tab bar, so the favorites sit at its end, in thumb
+ * reach on a short screen and after the last card on a long one: nothing
+ * runs under them, and the last card ends at least 16 px above them
+ * (standing difference 2). */
+.screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding-bottom: var(--space-8);
+}
+
+/* The title is whole: where it and This phone do not fit one line (320 px at 130% text), This phone takes the next
+ * line, never a break inside "Tonight" (FX1c, review 1, S3). */
+/* With the favorites at its foot, the screen ends at the tab bar: they rest on the same line whether what is above
+   is short or long (FX1c, M4), as a place's dock does. */
+.screen:has([data-favs]) {
+  padding-bottom: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-12);
+  padding: var(--space-12) var(--space-16) var(--space-8) var(--space-20);
+}
+
+.head > :first-child {
+  flex: none;
+  overflow-wrap: normal;
+}
+
+.cap {
+  color: var(--t3);
+}
+
+.stack {
+  padding: 0 var(--space-16);
+}
+
+/* The heading and the Dimmers button, on one line. */
+.between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-2) 0 var(--space-8) var(--space-4);
+}
+
+/* The caption's whole words, measured where nobody sees them (StackHead). */
+.measure {
+  position: absolute;
+  visibility: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.between {
+  position: relative;
+}
+
+.pillSlot {
+  display: flex;
+  margin-left: auto;
+}
+
+.cards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* "on top of": the stack's order, said between two cards, with a short tick each side. */
+.over {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  min-height: 20px;
+  margin: var(--space-2) 0;
+  color: var(--t2);
+}
+
+.over::before,
+.over::after {
+  content: '';
+  width: 1px;
+  height: 8px;
+  background: var(--line2); /* not text: the ticks either side of "on top of" */
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+/* The name, where it is and the time left, wrapping as words do: a long place goes to its own line. */
+.title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  color: var(--t1);
+}
+
+.on {
+  color: var(--t1); /* where a look is carries state: the primary tone (FX1b, P19) */
+}
+
+.bright {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  margin: 0;
+}
+
+.level {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.sun {
+  flex: none;
+  color: var(--t2);
+}
+
+/* The level as a still picture: the trough the whole width, the look's dots lit up to it. */
+.trough {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  background:
+    radial-gradient(circle at center, var(--unlit) 1.6px, transparent 2.2px) 0 0 / 6px 6px,
+    var(--trough);
+  border: 1px solid var(--line2); /* not text: the strip's edge */
+  overflow: hidden;
+}
+
+.fill {
+  display: block;
+  width: calc(var(--at) * 100%);
+  height: 100%;
+  overflow: hidden;
+}
+
+/* The number keeps one width, so the strip beside it does not move as it changes. */
+.pct {
+  flex: none;
+  min-width: 4ch;
+  text-align: right;
+  color: var(--t1);
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Words for assistive technology only. */
+.hide {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A look folded to one line: ui.css's .lk1, growing when its words wrap. */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--h-row-sm);
+  margin-top: var(--space-4);
+  padding: var(--space-6) var(--space-12) var(--space-6) var(--space-10);
+  border-radius: var(--radius-14);
+  background: var(--s1);
+  border: 1px solid var(--line); /* not text: the line's hairline */
+}
+
+.lineWords {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--t1); /* a line that carries state reads in the primary tone, outdoors at night (FX1b, P19) */
+  overflow-wrap: anywhere;
+}
+
+.lineName {
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.linePct {
+  flex: none;
+  min-width: 4ch;
+  text-align: right;
+  color: var(--t1);
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Nothing on. */
+.empty {
+  padding: var(--space-16) var(--space-20) 0;
+}
+
+.darkTitle {
+  margin: 0;
+}
+
+.darkLine {
+  margin: var(--space-6) 0 0;
+  color: var(--t2);
+}
+
+/* The favorites at the end: in thumb reach on a short screen, after the last card on a long one. */
+/* Pinned above the tab bar, so the favorites are on the first screen whatever is on (FX1c, PT8): on the page's own
+ * ground, so nothing shows through them; at the screen's end they stand where they are. */
+.favs {
+  position: sticky;
+  bottom: var(--tabs-h, 80px); /* the tab bar's measured height (phone/pinned.ts), so the two agree at any text size */
+  z-index: 1;
+  margin-top: auto;
+  padding: var(--space-20) 0 var(--space-8) var(--space-16); /* at the page's end, 16 px or more under the last card (standing difference 2) */
+  background: var(--bg);
+}
+
+/* What scrolls behind the favorites fades at their top edge, as it does behind a place's dock (FX1c, M4). */
+.favs::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: var(--space-16);
+  background: linear-gradient(to bottom, var(--bg-clear), var(--bg)); /* not text: the fade over what scrolls behind the favorites */
+  pointer-events: none;
+}
+
+/* The row scrolls sideways and fades at its right edge, where there are
+ * more: the mask dims only the favorite cut at the edge, and the row ends
+ * with room for the last one to scroll clear of it. */
+.favRow {
+  display: flex;
+  gap: var(--space-8);
+  overflow-x: auto;
+  padding: var(--space-4) var(--space-32) var(--space-4) var(--space-4);
+  margin: calc(var(--space-4) * -1) 0;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, var(--bg) calc(100% - 44px), var(--bg-clear)); /* not text: fades the favorite cut at the row's right edge */
+}
+
+/* A favorite: ui.css's .fv, 44 px, the look's dots and its name. */
+.fv {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--hit-phone);
+  padding: 0 var(--space-14) 0 var(--space-6);
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    background-color var(--dur-step),
+    transform var(--dur-step);
+}
+
+.fvAll {
+  padding: 0 var(--space-16);
+  background: var(--s3);
+}
+
+.fv[data-hovered] {
+  background: var(--s3);
+}
+
+.fvAll[data-hovered] {
+  background: var(--s4);
+}
+
+.fv[data-pressed] {
+  background: var(--s1);
+  transform: scale(var(--press-scale));
+}
+
+.fv[data-focus-visible],
+.tile[data-focus-visible],
+.seeAll[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* Nothing on: the favorites large, in one row that scrolls sideways, "See all looks" at the row's head. */
+.dark {
+  margin-top: auto;
+  padding: var(--space-24) var(--space-16) var(--space-8);
+}
+
+.dark .cap {
+  display: block;
+  margin: 0 0 var(--space-12) var(--space-4);
+}
+
+.tiles {
+  display: flex;
+  gap: var(--space-10);
+  margin: 0 calc(var(--space-16) * -1);
+  padding: var(--space-4) var(--space-48) var(--space-4) var(--space-16);
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, var(--bg) calc(100% - 44px), var(--bg-clear)); /* not text: fades the favorite cut at the row's right edge */
+}
+
+/* Each wider than a third of the screen, so a name breaks between words, never one word a line (FX1b, P36). */
+.tiles > li {
+  flex: 0 0 136px;
+}
+
+.tiles .tileThumb {
+  aspect-ratio: 4 / 3;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  height: 100%;
+  padding: var(--space-8) var(--space-8) var(--space-12);
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  border: 1px solid var(--line); /* not text: the tile's hairline */
+  color: var(--t1);
+  text-decoration: none;
+  transition:
+    background-color var(--dur-step),
+    transform var(--dur-step);
+}
+
+.tile[data-hovered] {
+  background: var(--s2);
+}
+
+.tile[data-pressed] {
+  transform: scale(var(--press-scale));
+}
+
+.tileThumb {
+  display: block;
+  aspect-ratio: 11 / 9;
+  border-radius: var(--radius-14);
+  overflow: hidden;
+}
+
+.tileName {
+  padding: 0 var(--space-4);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+/* "See all looks": the gray 52 px button, as a link. */
+.seeAll {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-10);
+  min-height: var(--h-btn);
+  margin-top: var(--space-16);
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+  transition:
+    background-color var(--dur-step),
+    transform var(--dur-step);
+}
+
+.seeAll[data-hovered] {
+  background: var(--s4);
+}
+
+.seeAll[data-pressed] {
+  transform: scale(var(--press-scale));
+}
+
+/* A card's first line: the name, where, its tags; the "more" button at the right. */
+.top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.top .title {
+  flex: 1;
+  min-width: 0;
+  padding-top: var(--space-6);
+}
+
+/* The one amber line in place of the place: it opens the light path. */
+.amber {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--hit-phone);
+  margin: calc(var(--space-4) * -1) 0;
+  color: var(--warn);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.amber[data-hovered] {
+  text-decoration: underline;
+}
+
+.amber[data-focus-visible],
+.lineAct[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--radius-8);
+}
+
+.amberWords {
+  color: var(--warn);
+}
+
+.stripRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* What a refusal says, at the control that caused it. */
+.error {
+  margin: 0;
+  color: var(--bad);
+}
+
+.saveWhere {
+  margin: var(--space-10) 0 0;
+  color: var(--t2);
+}
+
+/* Swiping a card to the left takes it off: the card follows the finger over the words that say so. */
+.swipe {
+  position: relative;
+  touch-action: pan-y;
+}
+
+.swipeBody {
+  transform: translateX(var(--dx));
+}
+
+.swipe:not([data-swiping]) .swipeBody {
+  transition: transform var(--dur-step);
+}
+
+.swipeOff {
+  position: absolute;
+  inset: 0 var(--space-16) 0 auto;
+  display: flex;
+  align-items: center;
+  color: var(--t2);
+}
+
+/* A line that cannot light: the dashed edge of a strip not wired yet. */
+.unwired {
+  border-style: dashed;
+  border-color: var(--line2); /* not text: the dashed edge of a look on strips not wired yet */
+}
+
+.lineLeaving {
+  max-height: 120px; /* where the fold starts: taller than any line */
+  overflow: hidden;
+  animation: lineCollapse var(--dur-collapse) var(--ease-out) forwards;
+}
+
+@keyframes lineCollapse {
+  to {
+    max-height: 0;
+    min-height: 0;
+    margin: 0;
+    padding-block: 0;
+    border-width: 0;
+    opacity: 0; /* not text: the end of a line's collapse, --dur-collapse, as it is taken off */
+  }
+}
+
+/* "Why?" at the end of a line: a 44 px target. */
+.lineAct {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit-phone);
+  padding: 0 var(--space-6);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+
+/* The dimmers' level: the pill's shape and words, not a control (P4b makes it the button). */
+.dimmers {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: var(--h-btn-sm);
+  margin: 0;
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line2); /* not text: the level's quiet outline */
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.dimmers svg {
+  color: var(--t2);
+}
+
+.dimmers[data-warn] {
+  color: var(--warn);
+}
+
+/* Someone else moved the whole-house dimmer: the pill pulses once. */
+.pillPulse {
+  display: inline-block;
+  border-radius: var(--radius-pill);
+  animation: pillPulse var(--dur-pulse) var(--ease-out) 1;
+}
+
+@keyframes pillPulse {
+  40% {
+    background: var(--s3);
+  }
+}
+
+/* The time a look has left: the kit's plain tag, drawn here so Tonight's first load does not carry every note's style. */
+.left {
+  display: inline-flex;
+  align-items: center;
+  /* Its own room on the line, so a tag that wraps under a place's words never sits on them. */
+  margin-block: var(--space-2);
+  padding: 1px var(--space-8);
+  border-radius: var(--radius-6);
+  background: var(--s3);
+  color: var(--t2);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+/* A see-through look's tag: the kit's cool tag, drawn here for the same reason. */
+.seeThrough {
+  background: var(--screen-bg);
+  color: var(--screen);
+}
+
+/* The card's arrow to Adjust: a 44 px target, the icon quiet until pointed at. */
+.toAdjust {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: var(--hit-phone);
+  height: var(--hit-phone);
+  margin-right: calc(-1 * var(--space-8));
+  border-radius: var(--radius-pill);
+  color: var(--t2);
+}
+
+.toAdjust[data-hovered] {
+  background: var(--s3);
+  color: var(--t1);
+}
+
+.toAdjust[data-pressed] {
+  background: var(--s2);
+  transform: scale(var(--press-scale));
+}
+
+.toAdjust[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* A part of a card that owns its touches (its strip, its menu): no box of its own. */
+.own {
+  display: contents;
+}
+
+/* The Dimmers pill, and who changed the whole house beside it. */
+.pillWith {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+/* The header's right end: Undo, then This phone's quiet round button. */
+.headEnd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-8);
+  min-width: 0;
+  margin-left: auto;
+}
+
+.device {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+  min-width: var(--hit-phone);
+  height: var(--hit-phone);
+  padding: 0 var(--space-12);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+  border-radius: var(--radius-pill);
+  color: var(--t2);
+  transition: background-color var(--dur-step);
+}
+
+.device[data-hovered] {
+  background: var(--s3);
+  color: var(--t1);
+}
+
+.device[data-pressed] {
+  background: var(--s2);
+  transform: scale(var(--press-scale));
+}
+
+.device[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* Under the house: what keeps part of a look dark, a fact about the house, in the text tones (amber is for
+   what is unexpectedly wrong), its "Why?" underlined as the link it is (FX1, D27, D34). */
+.partDark {
+  display: flex;
+  align-items: flex-start; /* its mark on the text's first line, however many it takes (FX1c, PT33) */
+  gap: var(--space-8);
+  min-height: var(--hit-phone);
+  padding: calc((var(--hit-phone) - var(--type-b-line)) / 2) 0; /* one line centered in its 44 px */
+  margin: 0 var(--space-16);
+  color: var(--t2);
+  text-decoration: none;
+}
+
+/* The key's mark, at the key's size, centered on the first line of the words beside it (FX1c, PT33). */
+.partDark > svg {
+  margin-top: calc((var(--type-b-line) - 16px) / 2);
+}
+
+.partDark .partDarkWhy {
+  color: var(--t1);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.partDark[data-hovered] .partDarkWhy {
+  text-decoration-thickness: 2px;
+}
+
+.partDark[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--radius-8);
+}
+
+/* A line's state (not wired yet, hidden under…, time left) on its own full-width row, under its name (FX1, D10). */
+.lineState {
+  flex-basis: 100%;
+  margin: calc(var(--space-6) * -1) 0 var(--space-2);
+  padding-left: calc(28px + var(--space-8));
+  color: var(--t1); /* FX1b, P19 */
+  overflow-wrap: anywhere;
+}
+
+
+/* The dimmers that lower a card's look, beside its own number, with the Dimmers' mark (FX1b, P35). */
+.lowered {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: var(--space-4) 0 0;
+  color: var(--t1);
+}
+
+/* A failed take-off: its line and Try again beside it (FX1b, P42). */
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+/* "See all looks" at the head of the favorites' row (FX1b, P9): a pill of its own, a thumb's height. */
+.seeAllHead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--hit-phone);
+  padding-inline: var(--space-16);
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+
+.seeAllHead[data-hovered] {
+  background: var(--s4);
+}
+
+.seeAllHead[data-pressed] {
+  transform: scale(var(--press-scale));
+}
+
+.seeAllHead[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* The notice that owner tools were just hidden here (FX1b, WS48), under the header. */
+.toolsHidden {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding: 0 var(--space-16) var(--space-8);
+}
+
+/* At 320 px wide, This phone is its icon (FX1c, M4): its words kept for a reader, out of sight, so "Tonight" is whole. */
+@media (max-width: 359px) {
+  .deviceWords {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .device {
+    padding: 0;
+  }
+}

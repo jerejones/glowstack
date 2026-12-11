@@ -40,11 +40,13 @@
   transition: background-color var(--dur-step);
 }
 
-:global(html[data-shell='desktop']) .rung {
-  min-height: var(--h-chip);
-  border-radius: calc(var(--h-chip) / 2);
-  font-size: var(--type-m-size);
-  line-height: var(--type-m-line);
+@media (pointer: fine) {
+  .rung {
+    min-height: var(--h-chip);
+    border-radius: calc(var(--h-chip) / 2);
+    font-size: var(--type-m-size);
+    line-height: var(--type-m-line);
+  }
 }
 
 .rung[data-hovered] {

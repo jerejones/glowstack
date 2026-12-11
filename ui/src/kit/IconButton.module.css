@@ -38,8 +38,10 @@
   background: var(--s1);
 }
 
-:global(html[data-shell='phone']) .ib[data-pressed] {
-  transform: scale(var(--press-scale));
+@media (pointer: coarse) {
+  .ib[data-pressed] {
+    transform: scale(var(--press-scale));
+  }
 }
 
 .ib[data-focus-visible] {

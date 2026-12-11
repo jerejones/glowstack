@@ -45,7 +45,7 @@ export function verdict(total: number, files: number, fonts: number, chunks: rea
   const out = [`first load: ${kb(total)} gzipped (index.html, ${files} file${files === 1 ? '' : 's'} and ${fonts} font${fonts === 1 ? '' : 's'})`];
   if (total > WATCH) out.push(`${NOTE}: worth a look for duplicated or eagerly loaded code (lazy() or import())`);
   if (chunks.length) return { out, err: ['chunks:\n  ' + chunks.join('\n  ')], code: 1 };
-  out.push("chunks: the desktop, the show editor, the Workshop and the house load only when used; three.js only in the house's chunk");
+  out.push("chunks: the stack pane, the dashboard card, the show editor, the Workshop and the house load only when used; three.js only in the house's chunk");
   return { out, err: [], code: 0 };
 }
 

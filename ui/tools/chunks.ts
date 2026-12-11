@@ -7,11 +7,13 @@
 // imports statically; a chunk asked for with import() is fetched only when
 // the code that asks for it runs. So, from the chunk graph:
 //
-//  - the phone's first load holds no desktop shell, no show editor, no
-//    Workshop, no picture of the house and no three.js;
+//  - the first load holds no stack pane (pages/Desk.tsx, the wide screen's),
+//    no show editor, no Workshop, no dashboard card, no picture of the
+//    house and no three.js;
 //  - three.js is in the house's own chunk and nowhere else;
-//  - the desktop shell does not bring the show editor or the Workshop
-//    with it, nor three.js; the show editor brings no three.js.
+//  - the stack pane and the dashboard card (/card) do not bring the show
+//    editor or the Workshop with them, nor three.js; the show editor
+//    brings no three.js.
 //
 // What it cannot see is when an import() runs: one called as a module
 // loads would fetch its chunk at once, so keep each import() in src/ the
@@ -50,7 +52,7 @@ export function closure(chunks: Map<string, string>, roots: readonly string[]): 
 const THREE = /\bisWebGLRenderer\b|\bisBufferGeometry\b/;
 
 /** The chunks that load only when used, by the name Vite gives them (the module's file name). */
-export const LATER = ['DesktopShell', 'ShowEditor', 'WorkshopPage', 'house'] as const;
+export const LATER = ['Desk', 'DashCard', 'ShowEditor', 'Workshop', 'house'] as const;
 
 /** named says whether a chunk file was built from a module, by its name ("house" is house-<hash>.js). */
 export const named = (file: string, module: string) => new RegExp(`^${module}-[\\w-]+\\.js$`).test(file);
@@ -70,7 +72,7 @@ export function chunkProblems(chunks: Map<string, string>, html: string): string
   for (const [file, js] of chunks) {
     if (THREE.test(js) && file !== house) problems.push(`${file} holds three.js: three.js is to come only in the house's own chunk`);
   }
-  for (const [from, without] of [['DesktopShell', ['ShowEditor', 'WorkshopPage', 'house']], ['ShowEditor', ['house']]] as const) {
+  for (const [from, without] of [['Desk', ['ShowEditor', 'Workshop', 'house']], ['DashCard', ['ShowEditor', 'Workshop', 'house']], ['ShowEditor', ['house']]] as const) {
     const file = find(from);
     if (!file) continue;
     const brings = closure(chunks, [file]);

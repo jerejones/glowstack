@@ -1,0 +1,95 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The frame: the column alone, or on a wide screen the column and the stack beside it. */
+.frame {
+  min-height: 100dvh;
+}
+
+/* The column: the whole window on a phone; from 481 px on (a tablet, a
+ * narrow window) a centered column 480 px wide on the page background,
+ * with a hairline at each side so its edge reads. It is as tall as the
+ * window at least, so the tab bar sits at the bottom of a short screen
+ * and stays in reach over a long one. The top keeps clear of a notch. */
+.column {
+  width: 100%;
+  max-width: var(--phone-column);
+  min-height: 100dvh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+@media (min-width: 481px) {
+  .column {
+    border-left: 1px solid var(--line); /* not text: the column's edge */
+    border-right: 1px solid var(--line); /* not text: the column's edge */
+  }
+}
+
+/* A screen with no tab bar ends above the home indicator itself. */
+.column:not([data-tabs]) {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sheetLine {
+  padding: var(--space-4) var(--space-20) var(--space-8);
+}
+
+/* With the tab bar shown, what is scrolled into view (a pressed control kept in view, a field the keyboard reaches)
+   stops above the bar, never under it (FX1b, P40): the bar's 80 px and a gap. */
+:global(html:has([data-column][data-tabs])) {
+  scroll-padding-bottom: calc(80px + var(--space-8));
+}
+
+/* A wide screen (useShell's DESKTOP_QUERY): the column at the left, the stack of every look beside it, held in view
+   while the column scrolls. The Workshop's pages and the show editor take the whole width. */
+@media (min-width: 900px) and (min-height: 560px) {
+  .frame {
+    display: flex;
+    align-items: flex-start;
+  }
+
+  /* Only with the stack beside it: a single-column view with no stack stays centered. */
+  .frame[data-side] > .column {
+    flex: none;
+    margin: 0;
+  }
+
+  .frame[data-full] > .column {
+    flex: 1;
+    max-width: none;
+    border-left: 0;
+    border-right: 0;
+  }
+}
+
+.desk {
+  position: sticky;
+  top: 0;
+  flex: 1;
+  min-width: 0;
+  max-height: 100dvh;
+  overflow: auto;
+  padding: var(--space-16) var(--space-20);
+}
+
+/* The house's Undo and Redo: at the top of a whole-width page, and at the top of the stack beside the column. */
+.steps {
+  padding: var(--space-8) var(--space-16) 0;
+}
+
+.desk > .steps {
+  padding: 0 0 var(--space-8);
+}

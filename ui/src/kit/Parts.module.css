@@ -57,8 +57,10 @@
   border-radius: var(--radius-pill);
 }
 
-:global(html[data-shell='desktop']) .sk_chip {
-  height: var(--h-chip);
+@media (pointer: fine) {
+  .sk_chip {
+    height: var(--h-chip);
+  }
 }
 
 .sk_pill {
@@ -73,8 +75,10 @@
   border-radius: var(--radius-pill);
 }
 
-:global(html[data-shell='desktop']) .sk_choice {
-  height: var(--h-btn-sm);
+@media (pointer: fine) {
+  .sk_choice {
+    height: var(--h-btn-sm);
+  }
 }
 
 .sk_row {

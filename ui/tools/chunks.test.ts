@@ -13,12 +13,13 @@ const html = `<script type="module" crossorigin src="./assets/index-a1.js"></scr
 /** A build as it should be: every later chunk reached only through import(), three.js only in the house's. */
 const good = () =>
   new Map([
-    ['index-a1.js', 'import{a}from"./Screens-b2.js";import"./control-d4.js";const D=()=>import(`./DesktopShell-e5.js`),H=()=>import(`./house-g7.js`);'],
+    ['index-a1.js', 'import{a}from"./Screens-b2.js";import"./control-d4.js";const D=()=>import(`./Desk-e5.js`),C=()=>import(`./DashCard-j1.js`),S=()=>import(`./ShowEditor-h8.js`),W=()=>import(`./Workshop-i9.js`),H=()=>import(`./house-g7.js`);'],
     ['Screens-b2.js', 'import{c}from"./control-d4.js";export const a=1;'],
     ['control-d4.js', 'export const c=1;'],
-    ['DesktopShell-e5.js', 'import{a}from"./Screens-b2.js";const S=()=>import(`./ShowEditor-h8.js`),W=()=>import(`./WorkshopPage-i9.js`);'],
+    ['Desk-e5.js', 'import{a}from"./Screens-b2.js";'],
+    ['DashCard-j1.js', 'import{c}from"./control-d4.js";const H=()=>import(`./house-g7.js`);'],
     ['ShowEditor-h8.js', 'import{c}from"./control-d4.js";'],
-    ['WorkshopPage-i9.js', 'export default 1;'],
+    ['Workshop-i9.js', 'export default 1;'],
     ['house-g7.js', 'class R{constructor(){this.isWebGLRenderer=!0}}class G{constructor(){this.isBufferGeometry=!0}}'],
   ]);
 
@@ -39,8 +40,8 @@ test('a build whose later chunks load only when used passes', () => {
 
 test('a later chunk imported statically is in the first load', () => {
   const b = good();
-  b.set('Screens-b2.js', 'import{c}from"./control-d4.js";import"./DesktopShell-e5.js";');
-  assert.match(chunkProblems(b, html).join('\n'), /DesktopShell-e5\.js is in the first load/);
+  b.set('Screens-b2.js', 'import{c}from"./control-d4.js";import"./Desk-e5.js";');
+  assert.match(chunkProblems(b, html).join('\n'), /Desk-e5\.js is in the first load/);
   const k = good();
   k.set('index-a1.js', 'import{x}from"./house-g7.js";import"./Screens-b2.js";');
   assert.match(chunkProblems(k, html).join('\n'), /house-g7\.js is in the first load/);
@@ -52,10 +53,13 @@ test('three.js anywhere but the house\'s chunk', () => {
   assert.match(chunkProblems(b, html).join('\n'), /control-d4\.js holds three\.js/);
 });
 
-test('the desktop bringing the show editor, or the house, with it; the show editor bringing the house', () => {
+test('the stack pane or the card bringing the show editor, the Workshop or the house with it; the show editor bringing the house', () => {
   const b = good();
-  b.set('DesktopShell-e5.js', 'import"./ShowEditor-h8.js";const W=()=>import(`./WorkshopPage-i9.js`);');
-  assert.match(chunkProblems(b, html).join('\n'), /DesktopShell-e5\.js brings ShowEditor-h8\.js/);
+  b.set('Desk-e5.js', 'import"./ShowEditor-h8.js";');
+  assert.match(chunkProblems(b, html).join('\n'), /Desk-e5\.js brings ShowEditor-h8\.js/);
+  const c = good();
+  c.set('DashCard-j1.js', 'import"./Workshop-i9.js";import"./house-g7.js";');
+  assert.match(chunkProblems(c, html).join('\n'), /DashCard-j1\.js brings Workshop-i9\.js[\s\S]*DashCard-j1\.js brings house-g7\.js/);
   const h = good();
   h.set('ShowEditor-h8.js', 'import"./house-g7.js";');
   assert.match(chunkProblems(h, html).join('\n'), /ShowEditor-h8\.js brings house-g7\.js/);
@@ -63,8 +67,8 @@ test('the desktop bringing the show editor, or the house, with it; the show edit
 
 test('a later module with no chunk of its own was built into another', () => {
   const b = good();
-  b.delete('WorkshopPage-i9.js');
-  assert.match(chunkProblems(b, html).join('\n'), /no chunk of its own for WorkshopPage/);
+  b.delete('Workshop-i9.js');
+  assert.match(chunkProblems(b, html).join('\n'), /no chunk of its own for Workshop/);
 });
 
 // Review 10, finding 3: the inventory reads every script the build emitted, at any depth and with any

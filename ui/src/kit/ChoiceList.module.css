@@ -45,9 +45,11 @@
   line-height: var(--type-h-line);
 }
 
-:global(html[data-shell='desktop']) .name {
-  font-size: var(--type-b-size);
-  line-height: var(--type-b-line);
+@media (pointer: fine) {
+  .name {
+    font-size: var(--type-b-size);
+    line-height: var(--type-b-line);
+  }
 }
 
 .says {
@@ -58,9 +60,11 @@
   color: var(--t2);
 }
 
-:global(html[data-shell='desktop']) .says {
-  font-size: var(--type-m-size);
-  line-height: var(--type-m-line);
+@media (pointer: fine) {
+  .says {
+    font-size: var(--type-m-size);
+    line-height: var(--type-m-line);
+  }
 }
 
 .row[data-hovered] {

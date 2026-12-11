@@ -3,12 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The route table: every screen and sheet has a path (plan 3.4, "Routes").
-// One table for both shells; each row says how the phone and the desktop
-// show it. Pure, so node --test runs it (routes.test.ts).
-//
-// A screen no slice has built yet answers with a placeholder in its own
-// gray shape, and nothing links to it. A tab, button or link to an area
-// appears with the slice that builds the area's first screen.
+// One shell draws them all, at every size; each row says how. Pure, so
+// node --test runs it (routes.test.ts).
 
 import { join } from './paths.ts';
 import { labelFor } from '../kit/labels.ts';
@@ -19,23 +15,15 @@ export function settingTitle(name: string, band: string | undefined): string {
   return name ? labelFor(name) : 'No setting named'; // an address that names none says so (FX1b, P33)
 }
 
-/** How the phone shows a route. */
-export type PhoneForm =
-  | 'tab' //      a screen with the tab bar under it (Tonight, Looks)
-  | 'screen' //   another screen with the tab bar (the Workshop's)
+/** How the shell shows a route. */
+export type Form =
+  | 'tab' //      a screen with the tab bar under it (Tonight, Looks, the Workshop)
+  | 'screen' //   another screen with the tab bar
   | 'sheet' //    a sheet over its parent screen; Back closes it
-  | 'task' //     a full screen of its own, no tab bar, closed with the down arrow
-  | 'deskJob'; // "a desk job": the page's name, one line and a way back
-
-/** How the desktop shows a route. */
-export type DeskForm =
-  | 'studio' //   the studio, in some state (a place chosen, a panel or popover open)
-  | 'later' //    a later package's view at the desk: its name, that it is not built here yet, the way back (review 1, S4)
-  | 'editor' //   the show editor (lazy)
-  | 'workshop'; // a Workshop page (lazy)
+  | 'task'; //    a full screen of its own, no tab bar, closed with the down arrow
 
 /** The gray shape a screen loads as (the design's "Loading and empty"). */
-export type Shape = 'tonight' | 'looks' | 'list' | 'task' | 'picture' | 'card' | 'studio' | 'editor' | 'workshop';
+export type Shape = 'tonight' | 'looks' | 'list' | 'task' | 'picture' | 'card' | 'editor' | 'workshop';
 
 /** What a path parameter names, so an id that does not exist gets the not-found screen. */
 export type Param = 'place' | 'strip' | 'view' | 'tile' | 'id';
@@ -46,11 +34,8 @@ export interface Route {
   path: string;
   /** The page's name: its heading and its document title. */
   title: string;
-  /** The page's name on the desktop, where it differs. */
-  deskTitle?: string;
-  phone: PhoneForm;
-  desk: DeskForm;
-  /** The tab that is current on the phone. */
+  form: Form;
+  /** The tab that is current. */
   tab?: 'tonight' | 'looks' | 'workshop';
   /** Where a sheet or a task screen closes to: a pattern, filled from this route's parameters. */
   parent?: string;
@@ -61,8 +46,7 @@ export interface Route {
   optional?: readonly string[];
   /** No shell around it: the dashboard card. */
   bare?: boolean;
-  phoneShape: Shape;
-  deskShape: Shape;
+  shape: Shape;
 }
 
 /** The Workshop's views, by the name in their path. */
@@ -85,41 +69,40 @@ export function tileOf(id: string): Tile | null {
 }
 
 export const ROUTES: readonly Route[] = [
-  { name: 'tonight', path: '', title: 'Tonight', deskTitle: 'Studio', phone: 'tab', desk: 'studio', tab: 'tonight', phoneShape: 'tonight', deskShape: 'studio' },
-  { name: 'place', path: 'place/:place', title: 'A place', phone: 'screen', parent: '', desk: 'studio', tab: 'tonight', params: { place: 'place' }, query: ['strip'], phoneShape: 'list', deskShape: 'studio' },
-  { name: 'light', path: 'light/:pixel', title: 'A light', phone: 'screen', parent: '', desk: 'studio', tab: 'tonight', params: { pixel: 'id' }, phoneShape: 'list', deskShape: 'studio' },
-  { name: 'house-places', path: 'places', title: 'Places', phone: 'task', parent: '', desk: 'studio', phoneShape: 'list', deskShape: 'studio' },
-  { name: 'looks', path: 'looks', title: 'Looks', phone: 'tab', desk: 'studio', tab: 'looks', query: ['for', 'add', 'swap', 'only'], optional: ['add', 'swap', 'only'], phoneShape: 'looks', deskShape: 'studio' },
-  { name: 'looks-manage', path: 'looks/manage', title: 'Manage looks', phone: 'task', parent: 'looks', desk: 'studio', phoneShape: 'list', deskShape: 'studio' },
-  { name: 'try', path: 'try', title: 'Not on the house yet', deskTitle: 'Trying on', phone: 'task', parent: 'looks', desk: 'studio', query: ['look', 'pattern', 'edit', 'on', 'swap', 'add', 'setting', 'band'], optional: ['add', 'edit', 'setting', 'band'], phoneShape: 'task', deskShape: 'studio' },
-  { name: 'try-time', path: 'try/time', title: 'For how long', phone: 'sheet', parent: 'try', desk: 'studio', query: ['item'], optional: ['item'], phoneShape: 'list', deskShape: 'studio' },
-  { name: 'try-more', path: 'try/more', title: 'More settings', phone: 'task', parent: 'try', desk: 'studio', query: ['item'], optional: ['item'], phoneShape: 'list', deskShape: 'studio' },
-  { name: 'try-setting', path: 'try/setting', title: 'A setting', phone: 'task', parent: 'try/more', desk: 'studio', query: ['item', 'name', 'band'], optional: ['item', 'band'], phoneShape: 'list', deskShape: 'studio' },
-  { name: 'try-place', path: 'try/place', title: 'Choose a place', phone: 'task', parent: 'try', desk: 'studio', query: ['item'], optional: ['item'], phoneShape: 'list', deskShape: 'studio' },
-  { name: 'look', path: 'look/:look', title: 'Adjust', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
-  { name: 'look-time', path: 'look/:look/time', title: 'Stays on', phone: 'sheet', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'list', deskShape: 'studio' },
-  { name: 'look-place', path: 'look/:look/place', title: 'Change where it is', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'list', deskShape: 'studio' },
-  { name: 'look-more', path: 'look/:look/more', title: 'More settings', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'list', deskShape: 'studio' },
-  { name: 'look-setting', path: 'look/:look/setting', title: 'A setting', phone: 'task', parent: 'look/:look/more', desk: 'studio', params: { look: 'id' }, query: ['name', 'band'], optional: ['band'], phoneShape: 'list', deskShape: 'studio' },
-  { name: 'eyes-up', path: 'look/:look/eyes-up', title: 'Eyes up', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
-  { name: 'dimmers', path: 'dimmers', title: 'Dimmers', phone: 'sheet', parent: '', desk: 'studio', tab: 'tonight', phoneShape: 'list', deskShape: 'studio' },
-  { name: 'why-look', path: 'why/look/:look', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'picture', deskShape: 'studio' },
-  { name: 'why-place', path: 'why/place/:place', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'studio', params: { place: 'place' }, phoneShape: 'picture', deskShape: 'studio' },
-  { name: 'why-strip', path: 'why/strip/:strip', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'studio', params: { strip: 'strip' }, phoneShape: 'picture', deskShape: 'studio' },
-  { name: 'show', path: 'shows/:show', title: 'Show editor', phone: 'deskJob', desk: 'editor', params: { show: 'id' }, query: ['in'], optional: ['in'], phoneShape: 'list', deskShape: 'editor' },
-  { name: 'workshop', path: 'workshop', title: 'Workshop', deskTitle: 'Health', phone: 'tab', desk: 'workshop', tab: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
-  { name: 'health', path: 'workshop/health/:tile', title: 'Health', phone: 'screen', parent: 'workshop', desk: 'workshop', tab: 'workshop', params: { tile: 'tile' }, query: ['row'], optional: ['row'], phoneShape: 'list', deskShape: 'workshop' },
-  { name: 'calibrate', path: 'workshop/calibrate', title: 'Calibrate', phone: 'task', parent: 'workshop', desk: 'workshop', query: ['strip', 'corner', 'end', 'gap', 'from'], optional: ['strip', 'corner', 'end', 'gap', 'from'], phoneShape: 'picture', deskShape: 'workshop' },
-  { name: 'calibrate-strips', path: 'workshop/calibrate/strips', title: 'Progress by strip', phone: 'task', parent: 'workshop/calibrate', desk: 'workshop', query: ['strip'], optional: ['strip'], phoneShape: 'list', deskShape: 'workshop' },
-  // At a desk nothing opens over the house: these two addresses are the Calibrate page, titled so (FX3b, WS15).
-  { name: 'calibrate-problem', path: 'workshop/calibrate/problem', title: 'Can’t see the white light?', deskTitle: 'Calibrate', phone: 'sheet', parent: 'workshop/calibrate', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
-  { name: 'calibrate-menu', path: 'workshop/calibrate/menu', title: 'Calibrate’s menu', deskTitle: 'Calibrate', phone: 'sheet', parent: 'workshop/calibrate', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
-  { name: 'view', path: 'workshop/views/:view', title: 'Views', phone: 'screen', parent: 'workshop', tab: 'workshop', desk: 'workshop', params: { view: 'view' }, query: ['controller', 'strip', 'path'], optional: ['controller', 'strip', 'path'], phoneShape: 'picture', deskShape: 'workshop' },
-  { name: 'places', path: 'workshop/places', title: 'Places', phone: 'deskJob', desk: 'workshop', tab: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
-  { name: 'travel', path: 'workshop/travel', title: 'Travel paths', phone: 'deskJob', desk: 'workshop', tab: 'workshop', query: ['path'], optional: ['path'], phoneShape: 'list', deskShape: 'workshop' },
-  { name: 'schedule', path: 'workshop/schedule', title: 'Schedule', phone: 'deskJob', desk: 'workshop', tab: 'workshop', query: ['date'], optional: ['date'], phoneShape: 'list', deskShape: 'workshop' },
-  { name: 'device', path: 'device', title: 'This phone', deskTitle: 'This device', phone: 'screen', desk: 'later', query: ['tools'], phoneShape: 'list', deskShape: 'studio' },
-  { name: 'card', path: 'card', title: 'Glowstack', phone: 'screen', desk: 'studio', bare: true, phoneShape: 'card', deskShape: 'card' },
+  { name: 'tonight', path: '', title: 'Tonight', form: 'tab', tab: 'tonight', shape: 'tonight' },
+  { name: 'place', path: 'place/:place', title: 'A place', form: 'screen', parent: '', tab: 'tonight', params: { place: 'place' }, query: ['strip'], shape: 'list' },
+  { name: 'light', path: 'light/:pixel', title: 'A light', form: 'screen', parent: '', tab: 'tonight', params: { pixel: 'id' }, shape: 'list' },
+  { name: 'house-places', path: 'places', title: 'Places', form: 'task', parent: '', shape: 'list' },
+  { name: 'looks', path: 'looks', title: 'Looks', form: 'tab', tab: 'looks', query: ['for', 'add', 'swap', 'only'], optional: ['add', 'swap', 'only'], shape: 'looks' },
+  { name: 'looks-manage', path: 'looks/manage', title: 'Manage looks', form: 'task', parent: 'looks', shape: 'list' },
+  { name: 'try', path: 'try', title: 'Not on the house yet', form: 'task', parent: 'looks', query: ['look', 'pattern', 'edit', 'on', 'swap', 'add', 'setting', 'band'], optional: ['add', 'edit', 'setting', 'band'], shape: 'task' },
+  { name: 'try-time', path: 'try/time', title: 'For how long', form: 'sheet', parent: 'try', query: ['item'], optional: ['item'], shape: 'list' },
+  { name: 'try-more', path: 'try/more', title: 'More settings', form: 'task', parent: 'try', query: ['item'], optional: ['item'], shape: 'list' },
+  { name: 'try-setting', path: 'try/setting', title: 'A setting', form: 'task', parent: 'try/more', query: ['item', 'name', 'band'], optional: ['item', 'band'], shape: 'list' },
+  { name: 'try-place', path: 'try/place', title: 'Choose a place', form: 'task', parent: 'try', query: ['item'], optional: ['item'], shape: 'list' },
+  { name: 'look', path: 'look/:look', title: 'Adjust', form: 'task', parent: '', params: { look: 'id' }, shape: 'task' },
+  { name: 'look-time', path: 'look/:look/time', title: 'Stays on', form: 'sheet', parent: 'look/:look', params: { look: 'id' }, shape: 'list' },
+  { name: 'look-place', path: 'look/:look/place', title: 'Change where it is', form: 'task', parent: '', params: { look: 'id' }, shape: 'list' },
+  { name: 'look-more', path: 'look/:look/more', title: 'More settings', form: 'task', parent: 'look/:look', params: { look: 'id' }, shape: 'list' },
+  { name: 'look-setting', path: 'look/:look/setting', title: 'A setting', form: 'task', parent: 'look/:look/more', params: { look: 'id' }, query: ['name', 'band'], optional: ['band'], shape: 'list' },
+  { name: 'eyes-up', path: 'look/:look/eyes-up', title: 'Eyes up', form: 'task', parent: 'look/:look', params: { look: 'id' }, shape: 'task' },
+  { name: 'dimmers', path: 'dimmers', title: 'Dimmers', form: 'sheet', parent: '', tab: 'tonight', shape: 'list' },
+  { name: 'why-look', path: 'why/look/:look', title: 'Why is it dark?', form: 'task', parent: '', params: { look: 'id' }, shape: 'picture' },
+  { name: 'why-place', path: 'why/place/:place', title: 'Why is it dark?', form: 'task', parent: '', params: { place: 'place' }, shape: 'picture' },
+  { name: 'why-strip', path: 'why/strip/:strip', title: 'Why is it dark?', form: 'task', parent: '', params: { strip: 'strip' }, shape: 'picture' },
+  { name: 'show', path: 'shows/:show', title: 'Show editor', form: 'task', parent: 'looks', params: { show: 'id' }, query: ['in'], optional: ['in'], shape: 'editor' },
+  { name: 'workshop', path: 'workshop', title: 'Workshop', form: 'tab', tab: 'workshop', shape: 'list' },
+  { name: 'health', path: 'workshop/health/:tile', title: 'Health', form: 'screen', parent: 'workshop', tab: 'workshop', params: { tile: 'tile' }, query: ['row'], optional: ['row'], shape: 'list' },
+  { name: 'calibrate', path: 'workshop/calibrate', title: 'Calibrate', form: 'task', parent: 'workshop', query: ['strip', 'corner', 'end', 'gap', 'from'], optional: ['strip', 'corner', 'end', 'gap', 'from'], shape: 'picture' },
+  { name: 'calibrate-strips', path: 'workshop/calibrate/strips', title: 'Progress by strip', form: 'task', parent: 'workshop/calibrate', query: ['strip'], optional: ['strip'], shape: 'list' },
+  { name: 'calibrate-problem', path: 'workshop/calibrate/problem', title: 'Can’t see the white light?', form: 'sheet', parent: 'workshop/calibrate', shape: 'list' },
+  { name: 'calibrate-menu', path: 'workshop/calibrate/menu', title: 'Calibrate’s menu', form: 'sheet', parent: 'workshop/calibrate', shape: 'list' },
+  { name: 'view', path: 'workshop/views/:view', title: 'Views', form: 'screen', parent: 'workshop', tab: 'workshop', params: { view: 'view' }, query: ['controller', 'strip', 'path'], optional: ['controller', 'strip', 'path'], shape: 'picture' },
+  { name: 'places', path: 'workshop/places', title: 'Places', form: 'screen', parent: 'workshop', tab: 'workshop', shape: 'list' },
+  { name: 'travel', path: 'workshop/travel', title: 'Travel paths', form: 'screen', parent: 'workshop', tab: 'workshop', query: ['path'], optional: ['path'], shape: 'list' },
+  { name: 'schedule', path: 'workshop/schedule', title: 'Schedule', form: 'screen', parent: 'workshop', tab: 'workshop', query: ['date'], optional: ['date'], shape: 'list' },
+  { name: 'device', path: 'device', title: 'This device', form: 'screen', query: ['tools'], shape: 'list' },
+  { name: 'card', path: 'card', title: 'Glowstack', form: 'screen', bare: true, shape: 'card' },
 ];
 
 export interface Match {
@@ -191,13 +174,13 @@ export function parentPath(m: Match): string | null {
 }
 
 /**
- * screenKey names the screen a route shows on the phone: a sheet's is its
+ * screenKey names the screen a route shows: a sheet's is its
  * parent's, since the screen under the sheet stays. Focus moves to the new
  * screen's heading only when this changes.
  */
 export function screenKey(m: Match | null, path: string): string {
   if (m === null) return 'not-found:' + path;
-  if (m.route.phone === 'sheet') return parentPath(m) ?? '';
+  if (m.route.form === 'sheet') return parentPath(m) ?? '';
   // A place and a light are one screen while it widens or moves to
   // another strip or light: the keyboard stays where it is (on the ladder).
   if (m.route.name === 'place' || m.route.name === 'light') return 'place';
@@ -207,8 +190,8 @@ export function screenKey(m: Match | null, path: string): string {
 import type { Shell } from '../words.ts';
 export type { Shell };
 
-/** heading is the page's name in a shell. */
-export function heading(m: Match, shell: Shell): string {
+/** heading is the page's name. */
+export function heading(m: Match): string {
   if (m.route.name === 'look-setting' || m.route.name === 'try-setting') return settingTitle(m.query.name ?? '', m.query.band);
   if (m.route.name === 'view') {
     const view = viewName(m.params.view ?? '');
@@ -217,11 +200,9 @@ export function heading(m: Match, shell: Shell): string {
   }
   if (m.route.name === 'health') {
     const tile = tileOf(m.params.tile ?? '');
-    // At a desk, Controllers is Health's first screen itself: one title at each of its addresses (FX3a, WS53).
-    if (tile === 'controllers' && shell === 'desktop') return 'Health';
     if (tile) return TILE_NAMES[tile];
   }
-  return (shell === 'desktop' && m.route.deskTitle) || m.route.title;
+  return m.route.title;
 }
 
 /** documentTitle is the browser's title for a page: its name, then the product's. */

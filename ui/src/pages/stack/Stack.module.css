@@ -1,0 +1,586 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The stack (desk.css .dock and .sgrid): a band along the bottom of the
+ * studio, its title line, then one scroller holding a grid whose name
+ * column, place names and result row stay in view (sticky) while the
+ * looks' rows and the columns scroll. */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--s1);
+  border-top: 1px solid var(--line2); /* not text: the stack's top edge */
+}
+
+.title {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-12);
+  row-gap: var(--space-4);
+  min-height: 38px;
+  padding: var(--space-4) var(--space-20);
+}
+
+.heading {
+  margin: 0;
+  color: var(--t1);
+  white-space: nowrap;
+}
+
+.explain {
+  /* One line that gives way to the key: cut with an ellipsis, its whole sentence its tip. */
+  flex: 1 1 0;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--t2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The key: the marks the stack shows now, in the design's order. The title
+ * wraps, so a key that does not fit takes a line of its own. */
+.key {
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-4) var(--space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.keyEntry {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  color: var(--t2);
+  white-space: nowrap;
+}
+
+.swatch {
+  flex: none;
+  display: block;
+  width: 22px;
+  height: 12px;
+  border-radius: var(--radius-4);
+  overflow: hidden;
+}
+
+.swatch.covered > * {
+  opacity: var(--pic-covered-opacity); /* not text: the covered mark, faded as a covered cell is */
+}
+
+.swatch.hatch {
+  background: repeating-linear-gradient(135deg, var(--bg-clear) 0 4px, var(--hatch) 4px 5.5px);
+  outline: 1px dashed var(--hatch-line);
+  outline-offset: -1px;
+}
+
+.swatch.tried {
+  overflow: visible;
+  box-shadow: 0 0 0 1.5px var(--screen);
+}
+
+.swatch.dimmedMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--trough);
+  outline: 1px solid var(--edge);
+  outline-offset: -1px;
+  color: var(--t2);
+}
+
+.swatch.bridgeMark {
+  height: 2px;
+  border-radius: 1px;
+  background: var(--idle);
+}
+
+/* The narrow arrangement: the title loses its sentence. */
+@media (max-width: 1279.98px) {
+  .explain {
+    display: none;
+  }
+
+  /* The key beside the title, wrapping in its own column (FX2b-room, (ii)); the title as tall as the taller of the two. */
+  .key {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+/* The frame: the place names, the rows (which scroll up and down), and
+ * the result row, each a line of [names][pill room][the columns' window]
+ * [pill room]. Every window shows the same columns at the same scroll
+ * position; the pill rooms are there only while there is more that way. */
+.frame {
+  --names: 250px;
+  /* 144 px at 100% text, and wider with the text, so the pill's words keep two lines at 100% and three at 130% (FX2d). */
+  --pill-room: 9rem;
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.line {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--names) var(--pb) minmax(0, 1fr) var(--pa);
+  align-items: stretch;
+}
+
+.names {
+  min-width: 0;
+  display: flex;
+}
+
+.pill {
+  white-space: nowrap;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 var(--space-8) var(--space-6);
+}
+
+.win {
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none; /* every window scrolls together; the pills and a wheel move them */
+}
+
+.cols {
+  display: grid;
+  grid-template-columns: var(--template);
+  column-gap: 3px;
+  width: max-content;
+  padding-right: var(--space-20);
+}
+
+.head {
+  grid-template-rows: auto auto;
+}
+
+/* A place's name only partly in the window: its words hidden, never shown cut beside the pill (S12); its column's pill
+   counts it. The button stays, so it can still be pressed or take the stack's stop (and then scrolls into view). */
+.colName[data-part] .nameButton > * {
+  visibility: hidden;
+}
+
+/* The place names are above the fades: cut at the window's edge, never faded, so they read whole where they show. */
+.frame > .line:first-child {
+  z-index: 2;
+  background: var(--s1);
+}
+
+/* A cell's column in the grid, from the model's columns (vars --gc). */
+.zone,
+.colName,
+.slot,
+.resSlot {
+  grid-column: var(--gc);
+}
+
+.slot {
+  grid-row: 1;
+}
+
+.zone {
+  grid-row: 1;
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+}
+
+.zoneName {
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  padding: 3px 6px 4px; /* the ring, drawn inside, clear of the words (S69) */
+  border-bottom: 1px solid var(--line2); /* not text: the zone's rule over its columns */
+  border-radius: var(--radius-6) var(--radius-6) 0 0;
+  color: var(--t2);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* A zone's or a place's name is a button (D3a): it chooses that place. The name does not change weight when chosen, so it never reflows. */
+.zoneName:hover,
+.nameButton:hover {
+  background: var(--s2);
+}
+
+.zoneName:focus-visible,
+.nameButton:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(0px - var(--focus-width));
+}
+
+.nameButton {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  min-height: 24px;
+  padding: 3px 3px 4px; /* the ring, drawn inside, clear of the words (S69) */
+  border-radius: var(--radius-6);
+  cursor: pointer;
+}
+
+/* A place's name: two lines, then cut (FitName), the whole name in a tip on focus and hover. At least 8 px between names: 4 px each side and the 3 px gap (standing difference 3). */
+.colName {
+  grid-row: 2;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 44px;
+  padding: var(--space-4) 4px 4px;
+  min-width: 0;
+}
+
+.colWords {
+  display: block;
+  width: 100%;
+  text-align: center;
+  color: var(--t1);
+  overflow-wrap: normal; /* a word too long for the column is cut with "…" (FitName), never broken */
+}
+
+/* A cut name: its whole name in the tip above it, on its button's focus and under the pointer. */
+.cut {
+  cursor: default;
+}
+
+/* A cut name's whole name, above it (fixed, so no window clips it). */
+.tip {
+  position: fixed;
+  z-index: 10;
+  left: var(--tx);
+  top: var(--ty);
+  transform: translate(-50%, calc(-100% - var(--space-6)));
+  max-width: 280px;
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-10);
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  pointer-events: none;
+}
+
+/* FitName's measure: a copy of the name, laid out as it is and never seen. */
+.probe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--probe-w);
+  visibility: hidden;
+}
+
+.body {
+  /* Its rows, and any room the stack has past them: the result row stays at the stack's foot. A scroll comes to
+     rest at a row's start, so none is left cut under the place names (S33); the lowest is under the fade. */
+  flex: 1 1 auto;
+  scroll-snap-type: y proximity;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+/* The room between rows is inside each row, so the chosen place's band runs on through it (S65, S37). */
+.rows .names {
+  padding: 2.5px var(--space-8);
+}
+
+.rows .cols {
+  height: 100%;
+}
+
+/* The bar stays level with the row's first line however tall the row grows (a long name, its values, its why). */
+.rows .slot {
+  align-items: flex-start;
+  padding-top: 3px;
+}
+
+.section {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  scroll-snap-align: start; /* a scroll may rest at a heading, so the heading comes with its row (FX2b, SB31) */
+  padding-left: var(--space-20);
+  color: var(--t2);
+}
+
+.section.cool {
+  color: var(--screen);
+}
+
+.slot {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.rowWords {
+  position: relative; /* for the chosen row's menu button */
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.slot.hot,
+.colName.hot,
+.resSlot.hot {
+  box-shadow: inset 0 0 0 100px var(--wash); /* not text: the column under the pointer, lit as on the house */
+}
+
+.empty {
+  display: block;
+  width: 100%;
+}
+
+.cell {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 24px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--trough);
+}
+
+.cell.sheer {
+  height: 12px;
+}
+
+/* Part of the place: half the cell, from its left. */
+.cell.part {
+  width: 50%;
+}
+
+.covered > * {
+  opacity: var(--pic-covered-opacity); /* not text: a cell a newer look covers, faded */
+}
+
+/* Covered, told by its form (FX2b, SB28): the key's dotted mark around the faded cell. */
+.dotted {
+  outline: 1.5px dotted var(--t2); /* not text: the covered mark's dots */
+  outline-offset: -1.5px;
+}
+
+/* A look below its full level (SB28): a bar along the cell's foot, as long as its level, over the dimmed swatch. */
+.levelBar {
+  position: absolute;
+  left: 2px;
+  bottom: 2px;
+  width: calc((100% - 4px) * var(--level));
+  height: 3px;
+  border-radius: 2px;
+  background: var(--t1); /* not text: a look's level, as a bar */
+}
+
+/* The bar is the level's own mark: not faded with a covered cell's swatch. */
+.covered > .levelBar {
+  opacity: 1;
+}
+
+.levelSwatch {
+  position: relative;
+}
+
+.hatched {
+  background: repeating-linear-gradient(135deg, var(--trough) 0 4px, var(--hatch) 4px 5.5px);
+  outline: 1px dashed var(--hatch-line);
+  outline-offset: -1px;
+}
+
+/* A place that puts out nothing (S8): dark, with the dimmer's mark, not by brightness alone. */
+.dimmed {
+  align-items: center;
+  justify-content: center;
+  outline: 1px solid var(--edge);
+  outline-offset: -1px;
+  color: var(--t2);
+}
+
+/* A look being tried on, on a place not wired yet: shown faintly, as it will look. */
+.ghost {
+  outline: 1px dashed var(--screen-line);
+  outline-offset: -1px;
+}
+
+.ghost > * {
+  opacity: var(--pic-unwired-opacity); /* not text: a try-on on a place not wired yet, drawn faintly */
+}
+
+.tryCell {
+  overflow: visible;
+  box-shadow: 0 0 0 1.5px var(--screen);
+}
+
+.slot:has(.tryCell) {
+  padding: 2px 0;
+}
+
+/* A look is one bar: a place it skips between two it is on is joined by a thin line. */
+.bridge {
+  display: block;
+  width: calc(100% + 6px);
+  height: 2px;
+  margin: 0 -3px;
+  border-radius: 1px;
+  background: var(--idle);
+}
+
+.nothing {
+  margin: 0;
+  padding: var(--space-12) var(--space-20);
+  color: var(--t2);
+}
+
+/* The result row: the strongest in the stack, taller, on its own band, titled in display type. */
+.result {
+  flex: none;
+  min-height: 56px;
+  border-top: 1px solid var(--line2); /* not text: the result row's top edge */
+  background: var(--wash);
+}
+
+.resName {
+  align-items: center;
+  padding-left: var(--space-20);
+}
+
+.resWords {
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+  color: var(--t1);
+}
+
+.result .cols {
+  height: 100%;
+  align-items: center;
+}
+
+.resSlot {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+
+.res {
+  height: 36px;
+}
+
+.resEmpty {
+  display: block;
+  width: 100%;
+}
+
+/* The fades at a window's edge where there is more: over pictures only, the words are clipped by their windows. They end at the window's edge, 8 px before the pill. */
+.fade {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  width: 40px;
+  pointer-events: none;
+}
+
+.fadeAfter {
+  right: var(--pa);
+  background: linear-gradient(to right, var(--bg-clear), var(--s1)); /* not text: the columns fading out at the window's edge */
+}
+
+.fadeBefore {
+  left: calc(var(--names) + var(--pb));
+  background: linear-gradient(to left, var(--bg-clear), var(--s1)); /* not text: the columns fading out at the window's edge */
+}
+
+/* A row's why (S1): its look's reason in one line, with Why? to the light path. */
+.rowWhy {
+  margin: 0;
+  padding: 0 var(--space-12) var(--space-4) var(--space-20);
+  color: var(--t2);
+}
+
+.rowWhyWarn {
+  color: var(--warn);
+}
+
+.whyLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: underline;
+}
+
+/* A dark place in the result row leads to its light path (S1). */
+.resWhy {
+  cursor: pointer;
+}
+
+.body [data-row-line] {
+  scroll-snap-align: start;
+}
+
+/* The white LED makes it (S46): its W on the cell, over a dark pill so it reads on any color. */
+.w {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 3px;
+  border-radius: var(--radius-4);
+  background: var(--on-picture);
+  color: var(--t1);
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-cap-size);
+  line-height: var(--type-cap-line);
+}
+
+/* A pill's words are whole words on at most a few lines: no word is broken in it. */
+.pill button {
+  min-width: 7rem;
+  max-width: 12rem;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+
+/* A finger: the names and the pills are at least 44 px to press. */
+@media (pointer: coarse) {
+  .zoneName,
+  .nameButton,
+  .pill button {
+    min-height: 44px;
+  }
+}

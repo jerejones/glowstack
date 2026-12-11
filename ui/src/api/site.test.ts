@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site, Strip } from './model.ts';
 import { adaptSite, handleOf, lightOf, pitchOf } from './site.ts';
-import { columnsOf } from '../studio/stack.ts';
+import { columnsOf } from '../pages/stack/stack.ts';
 import { zonesOf } from '../workshop/views/places.ts';
 import { listed } from '../workshop/paths/paths.ts';
 import type { Site as Wire } from './types.gen.ts';

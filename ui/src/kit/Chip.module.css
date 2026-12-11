@@ -22,9 +22,11 @@
   transition: background-color var(--dur-step);
 }
 
-:global(html[data-shell='desktop']) .chip {
-  min-height: var(--h-chip);
-  padding: 0 var(--space-12);
+@media (pointer: fine) {
+  .chip {
+    min-height: var(--h-chip);
+    padding: 0 var(--space-12);
+  }
 }
 
 .chip[data-hovered] {
@@ -43,8 +45,10 @@
   color: var(--on-chosen);
 }
 
-:global(html[data-shell='desktop']) .chip[data-selected] {
-  padding-left: 9px; /* ui.css's .chip.on */
+@media (pointer: fine) {
+  .chip[data-selected] {
+    padding-left: 9px; /* ui.css's .chip.on */
+  }
 }
 
 .chip[data-selected][data-hovered] {
@@ -99,6 +103,8 @@
 }
 
 /* The arrows are a desk's: a phone swipes. */
-:global(html[data-shell='phone']) .arrow {
-  display: none;
+@media (pointer: coarse) {
+  .arrow {
+    display: none;
+  }
 }

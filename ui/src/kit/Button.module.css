@@ -134,8 +134,10 @@
   gap: var(--space-6);
 }
 
-:global(html[data-shell='desktop']) .sm {
-  min-height: var(--h-btn-sm);
+@media (pointer: fine) {
+  .sm {
+    min-height: var(--h-btn-sm);
+  }
 }
 
 .block {
@@ -153,8 +155,10 @@
   --over: var(--s2);
 }
 
-:global(html[data-shell='phone']) .btn[data-pressed] {
-  transform: scale(var(--press-scale));
+@media (pointer: coarse) {
+  .btn[data-pressed] {
+    transform: scale(var(--press-scale));
+  }
 }
 
 /* Keyboard focus: the warm ring, 3 px out. It never replaces the fill. */
@@ -264,8 +268,10 @@
   border-color: var(--edge);
 }
 
-:global(html[data-shell='desktop']) .pill {
-  min-height: var(--h-btn-sm);
+@media (pointer: fine) {
+  .pill {
+    min-height: var(--h-btn-sm);
+  }
 }
 
 .pill > svg:first-child {

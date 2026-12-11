@@ -2,30 +2,43 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-/* A Workshop page at a desk (d-health, d-view-wiring): the Workshop's
- * pages at the left, the page beside them. */
+/* A Workshop page (d-health, d-view-wiring): on a wide screen the Workshop's pages at the left, the page beside them;
+ * on a narrow one the page alone, the Workshop's own list one step back. */
 .frame {
   display: grid;
-  /* One width on every Workshop page, so nothing moves sideways from one to another (FX5a, WR4): the wider one, so the
-     strip's card under the pages keeps its lines whole (WS57's gain, kept). */
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-20);
   min-height: 100%;
-  padding: var(--space-20) var(--space-16) var(--space-24);
+  padding: var(--space-16) var(--space-16) var(--space-24);
+}
+
+@media (min-width: 900px) and (min-height: 560px) {
+  .frame {
+    /* One width on every Workshop page, so nothing moves sideways from one to another (FX5a, WR4): the wider one, so
+       the strip's card under the pages keeps its lines whole (WS57's gain, kept). */
+    grid-template-columns: 248px minmax(0, 1fr);
+    padding-top: var(--space-20);
+  }
 }
 
 /* The Workshop's pages, and the strip's card under them, stay where they are while the page scrolls under them (the
-   design's "Taller than the window"; FX5a, WR16): held at the frame's own top, never taller than the room under the top
-   bar. A card taller than what is left scrolls inside itself. */
+   design's "Taller than the window"; FX5a, WR16): held at the frame's own top, never taller than the window. A card
+   taller than what is left scrolls inside itself. Only on a wide screen: on a narrow one the page has the width. */
 .side {
+  display: none;
   position: sticky;
   top: var(--space-20);
   align-self: start;
-  display: flex;
   flex-direction: column;
   gap: var(--space-16);
   min-width: 0;
-  max-height: calc(100dvh - 60px - 2 * var(--space-20)); /* 60 px: the top bar's height at a desk (DesktopShell .top) */
+  max-height: calc(100dvh - 2 * var(--space-20));
+}
+
+@media (min-width: 900px) and (min-height: 560px) {
+  .side {
+    display: flex;
+  }
 }
 
 .pages {

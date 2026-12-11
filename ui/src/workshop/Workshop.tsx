@@ -4,7 +4,7 @@
 
 // The Workshop on the phone (slice W1; p-health, p-health-down): what
 // needs the owner, four tiles that open their detail, the views, and
-// "Hide owner tools on this phone". Health is state, not prose. Nothing
+// "Hide owner tools on this device". Health is state, not prose. Nothing
 // here changes the lights.
 //
 // When Glowstack cannot be reached it says so in red, says it cannot tell
@@ -46,29 +46,27 @@ export const SAY = {
   tools: 'Tools',
   views: 'Views',
   viewsSays: 'Wiring, travel, stretch, measured, places and power, on the house',
-  atDesk: 'At a desk',
-  /** The Workshop's desk pages (W6a, W7, W6b): what each is, and that it is done at a desk, with no way in that ends nowhere. */
-  desk: [
-    ['places', 'Places', 'What each part of the house is called, their order, and your groups.'],
-    ['cal', 'Schedule', 'Looks that go on and come off by themselves, at a time or at sunset.'],
-    ['travel-route', 'Travel paths', 'The saved ways a pattern travels across the house, and the looks that use each.'],
+  /** The Workshop's other pages (W6a, W7, W6b): their icon, name, what each is, and where it is. */
+  pages: [
+    ['places', 'Places', 'What each part of the house is called, their order, and your groups.', 'workshop/places'],
+    ['cal', 'Schedule', 'Looks that go on and come off by themselves, at a time or at sunset.', 'workshop/schedule'],
+    ['travel-route', 'Travel paths', 'The saved ways a pattern travels across the house, and the looks that use each.', 'workshop/travel'],
   ] as const,
-  deskSays: 'Open Glowstack on a computer to change these.',
-  thisPhone: 'This phone',
-  hide: 'Hide owner tools on this phone',
-  // Where This phone is, from the one phrase Tonight's header is named by (FX1b, WS47).
-  hideSays: `Only this phone. Tonight and Looks stay; This phone, ${WORDS.thisPhoneWhere}, brings the Workshop back.`,
+  thisPhone: 'This device',
+  hide: 'Hide owner tools on this device',
+  // Where This device is, from the one phrase Tonight's header is named by (FX1b, WS47).
+  hideSays: `Only this device. Tonight and Looks stay; This device, ${WORDS.thisPhoneWhere}, brings the Workshop back.`,
   cant: 'Can’t reach Glowstack',
-  cantSays: (at: string) => `This phone lost it at ${at}, so it can’t tell what the lights are doing now. They normally keep showing the last thing they were sent.`,
+  cantSays: (at: string) => `This device lost it at ${at}, so it can’t tell what the lights are doing now. They normally keep showing the last thing they were sent.`,
   retrying: 'Trying again by itself',
   tryNow: 'Try now',
   lastKnown: (at: string) => `Last known · ${at}`,
   old: (ms: number) => `${age(ms)} old`,
   check: 'Things to check',
   checks: [
-    ['Is this phone on the home Wi-Fi?', 'Glowstack only answers on the home network.'],
+    ['Is this device on the home Wi-Fi?', 'Glowstack only answers on the home network.'],
     ['Is Glowstack running?', 'After a restart it puts back what was on, and this screen connects again by itself.'],
-    ['Other screens', 'If another screen still shows the house, the problem is this phone.'],
+    ['Other screens', 'If another screen still shows the house, the problem is this device.'],
   ] as const,
 };
 
@@ -273,21 +271,9 @@ export function Workshop() {
         <h2 className={cx(text.cap, styles.label)}>{SAY.tools}</h2>
         <CalibrateRow />
         <ListRow name={SAY.views} sub={SAY.viewsSays} picture={<Icon name="view" />} to={`workshop/views/${lastView(VIEWS)}`} />
-      </section>
-      <section className={styles.section} aria-labelledby="at-desk">
-        <h2 id="at-desk" className={cx(text.cap, styles.label)}>{SAY.atDesk}</h2>
-        <ul className={styles.deskPages}>
-          {SAY.desk.map(([icon, name, says]) => (
-            <li key={name} className={styles.deskPage} data-desk-page={name}>
-              <Icon name={icon} />
-              <span className={styles.deskWords}>
-                <span className={cx(text.b, styles.deskName)}>{name}</span>
-                <span className={cx(text.m, styles.deskSays)}>{says}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-        <p className={cx(text.m, styles.deskSays, styles.deskFoot)}>{SAY.deskSays}</p>
+        {SAY.pages.map(([icon, name, says, to]) => (
+          <ListRow key={name} name={name} sub={says} picture={<Icon name={icon} />} to={to} />
+        ))}
       </section>
       <section className={styles.section}>
         <h2 className={cx(text.cap, styles.label)}>{SAY.thisPhone}</h2>

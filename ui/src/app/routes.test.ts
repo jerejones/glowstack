@@ -109,7 +109,7 @@ test('a sheet or task screen closes to its parent, with its own parameters', () 
   assert.equal(close('workshop/views/wiring'), 'workshop');
   assert.equal(close('looks'), null);
   for (const route of ROUTES) {
-    if (route.phone === 'sheet' || route.phone === 'task') assert.notEqual(route.parent, undefined, route.name);
+    if (route.form === 'sheet' || route.form === 'task') assert.notEqual(route.parent, undefined, route.name);
     if (route.parent !== undefined) assert.ok(ROUTES.some((r) => r.path === route.parent), `${route.name}'s parent is a route`);
   }
 });
@@ -125,52 +125,46 @@ test('a sheet keeps the screen under it, so focus stays put as it opens and clos
   assert.equal(screenKey(null, 'nope'), 'not-found:nope');
 });
 
-test('each page has a name in each shell, and the document title says it', () => {
-  const name = (path: string, shell: 'phone' | 'desktop') => {
+test('each page has a name, and the document title says it', () => {
+  const name = (path: string) => {
     const m = at(path);
-    return m ? heading(m, shell) : 'no page';
+    return m ? heading(m) : 'no page';
   };
-  assert.equal(name('', 'phone'), 'Tonight');
-  assert.equal(name('', 'desktop'), 'Studio');
-  assert.equal(name('device', 'phone'), 'This phone');
-  assert.equal(name('device', 'desktop'), 'This device');
-  assert.equal(name('workshop/views/wiring', 'phone'), 'Wiring');
-  // FX3a, WS53: Health's first screen has one title at each of its addresses at a desk; the phone's Controllers is a detail.
-  assert.equal(name('workshop', 'desktop'), 'Health');
-  assert.equal(name('workshop/health/controllers', 'desktop'), 'Health');
-  assert.equal(name('workshop/health/frames', 'desktop'), 'Frames');
-  assert.equal(name('workshop/health/controllers', 'phone'), 'Controllers');
-  assert.equal(name('workshop/views/nope', 'phone'), 'Views');
-  assert.equal(name('workshop/views/constructor', 'phone'), 'Views');
-  assert.equal(name('workshop/views/__proto__', 'desktop'), 'Views');
+  assert.equal(name(''), 'Tonight');
+  assert.equal(name('device'), 'This device');
+  assert.equal(name('workshop'), 'Workshop');
+  assert.equal(name('workshop/views/wiring'), 'Wiring');
+  assert.equal(name('workshop/health/controllers'), 'Controllers');
+  assert.equal(name('workshop/views/nope'), 'Views');
+  assert.equal(name('workshop/views/constructor'), 'Views');
+  assert.equal(name('workshop/views/__proto__'), 'Views');
   assert.equal(documentTitle('Tonight'), 'Tonight · Glowstack');
   assert.equal(documentTitle('Glowstack'), 'Glowstack');
   for (const route of ROUTES) assert.ok(route.title.length > 0, route.name);
 });
 
-test('the phone has three tabs: Tonight, Looks and the Workshop (W1), whose screens keep its tab', () => {
+test('there are three tabs: Tonight, Looks and the Workshop (W1), whose screens keep its tab', () => {
   assert.deepEqual([...new Set(ROUTES.map((r) => r.tab).filter(Boolean))].sort(), ['looks', 'tonight', 'workshop']);
-  assert.equal(at('workshop')?.route.phone, 'tab');
+  assert.equal(at('workshop')?.route.form, 'tab');
   for (const path of ['workshop/health/controllers', 'workshop/views/wiring']) {
     assert.equal(at(path)?.route.tab, 'workshop', path);
-    assert.equal(at(path)?.route.phone, 'screen', path);
+    assert.equal(at(path)?.route.form, 'screen', path);
   }
-  assert.equal(at('')?.route.phone, 'tab');
-  assert.equal(at('looks')?.route.phone, 'tab');
-  for (const path of ['shows/1', 'workshop/places', 'workshop/travel', 'workshop/schedule']) {
-    assert.equal(at(path)?.route.phone, 'deskJob', path);
-  }
-  // FX3c, WS66: the Workshop's desk jobs on the phone mark the Workshop tab, as every other Workshop page does.
+  assert.equal(at('')?.route.form, 'tab');
+  assert.equal(at('looks')?.route.form, 'tab');
+  // The show editor is a task over Looks; Places, Travel paths and the Schedule are Workshop screens.
+  assert.equal(at('shows/1')?.route.form, 'task');
+  for (const path of ['workshop/places', 'workshop/travel', 'workshop/schedule']) assert.equal(at(path)?.route.form, 'screen', path);
   for (const path of ['workshop/places', 'workshop/travel', 'workshop/schedule']) assert.equal(at(path)?.route.tab, 'workshop', path);
   assert.equal(at('shows/1')?.route.tab, undefined, 'a show is not the Workshop’s');
 });
 
-test('the card has no shell', () => {
+test('the card stands alone, outside the shell', () => {
   assert.deepEqual(ROUTES.filter((r) => r.bare).map((r) => r.name), ['card']);
 });
 
 test("a setting's own screen is named for the setting", () => {
-  const m = (q: string) => heading(match(['look', '12', 'setting'], q)!, 'phone');
+  const m = (q: string) => heading(match(['look', '12', 'setting'], q)!);
   assert.equal(m('?name=see-through'), 'See-through');
   assert.equal(m('?name=gradient.palette'), 'Palette');
   assert.equal(m('?name=bands&band=2'), 'Color');

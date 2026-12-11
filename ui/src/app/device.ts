@@ -11,28 +11,27 @@
 //             address turns it off, ?tools=on on again, and that is kept.
 //   tryFirst  try on screen first: a look's arrow on Tonight starts a
 //             try-on of it as an edit, in place of changing it live on
-//             Adjust (the desktop's default; the phone's is live).
-//   leftPanel the studio's left column at a desk (FX10): shown (the
-//             default) or hidden by its button in the top bar.
+//             Adjust. On by default at a desk, off on a phone, where a
+//             change is made live (app/useShell.ts, phoneNow).
 //
 // Storage that refuses (a private window) is not an error: the settings
 // then last until the page is reloaded.
 
 import { useSyncExternalStore } from 'react';
 import { DEVICE_KEY, stored } from './deviceStore.ts';
+import { phoneNow } from './useShell.ts';
 
 export interface DeviceSettings {
   tools: boolean;
   tryFirst: boolean;
-  leftPanel: boolean;
 }
 
-export const DEFAULTS: DeviceSettings = { tools: true, tryFirst: false, leftPanel: true };
+export const DEFAULTS: DeviceSettings = { tools: true, tryFirst: false };
 
 const KEY = DEVICE_KEY;
 
-/** parse reads stored settings, keeping the defaults for anything missing or wrong. */
-export function parse(raw: string | null): DeviceSettings {
+/** parse reads stored settings, keeping the defaults (given, else DEFAULTS) for anything missing or wrong. */
+export function parse(raw: string | null, defaults: DeviceSettings = DEFAULTS): DeviceSettings {
   let v: unknown = null;
   try {
     v = raw ? JSON.parse(raw) : null;
@@ -41,9 +40,8 @@ export function parse(raw: string | null): DeviceSettings {
   }
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   return {
-    tools: typeof o.tools === 'boolean' ? o.tools : DEFAULTS.tools,
-    tryFirst: typeof o.tryFirst === 'boolean' ? o.tryFirst : DEFAULTS.tryFirst,
-    leftPanel: typeof o.leftPanel === 'boolean' ? o.leftPanel : DEFAULTS.leftPanel,
+    tools: typeof o.tools === 'boolean' ? o.tools : defaults.tools,
+    tryFirst: typeof o.tryFirst === 'boolean' ? o.tryFirst : defaults.tryFirst,
   };
 }
 
@@ -79,11 +77,14 @@ function storage(): Storage | null {
   }
 }
 
+/** This device's defaults: try changes on first at a desk, live on a phone. */
+const deviceDefaults = (): DeviceSettings => ({ ...DEFAULTS, tryFirst: !phoneNow() });
+
 function read(): DeviceSettings {
   try {
-    return parse(storage()?.getItem(KEY) ?? null);
+    return parse(storage()?.getItem(KEY) ?? null, deviceDefaults());
   } catch {
-    return { ...DEFAULTS };
+    return deviceDefaults();
   }
 }
 

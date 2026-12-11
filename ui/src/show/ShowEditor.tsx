@@ -30,8 +30,7 @@
 // keyboard is on, Escape lets go and then backs out of a show inside a
 // show. Nothing is ever waiting here, so no key puts anything on.
 
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useMine } from '../api/client.ts';
 import { useWorkshopTopic } from '../api/useTopic.ts';
 import { useLink } from '../api/connection.ts';
@@ -57,8 +56,7 @@ import { Icon } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import { Menu } from '../kit/Overlays.tsx';
-import { EditorSlot } from '../app/editorSlot.ts';
-import { LooksPanel } from '../studio/LooksPanel.tsx';
+import { Presets } from '../app/Presets.tsx';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { ActPanel, CuePanel, Foot, ShowPanel, typedCommits } from './Panels.tsx';
@@ -356,7 +354,7 @@ export default function ShowEditor({ title, match }: { title: string; match: Mat
     );
   }
   const view = viewOf(id);
-  if (!view) return <Message title={W.notFound} line={id} to="" action="Back to the studio" shell="desktop" />;
+  if (!view) return <Message title={W.notFound} line={id} to="looks" action="Back to Looks" />;
   // One instance per show: another show is another editor, its stage, its senders and its panels.
   return <Editing key={id} draft={view} steps={steps} title={title} reason={reason} live={lights.live ? null : lights.reason} editing={editing} rehearsal={mine.rehearsal ?? null} viewOf={viewOf} />;
 }
@@ -373,7 +371,6 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
 }) {
   const site = useSite();
   const library = useTopic('looks');
-  const slots = useContext(EditorSlot);
   const line = useShowLine();
   const capped = useShowCapped();
   const [chosen, setChosen] = useState<Chosen>(null);
@@ -713,8 +710,11 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       <p className={styles.hide} role="status" data-editor-said>
         {keySaid}
       </p>
-      {slots.trail && createPortal(<Trail steps={steps} names={names} name={draft.name} status={status} />, slots.trail)}
-      {slots.undo && createPortal(<EditorLine offers={editing?.offers?.[rootId] ?? null} root={rootId} rootName={names(rootId)} inView={draft.show} reason={reason} nameOf={names} pressRef={undoPress} />, slots.undo)}
+      {/* The editor's own top line: where it is (its trail) and its own Undo, never the house's (plan 3.4, rule 6). */}
+      <div className={styles.top}>
+        <Trail steps={steps} names={names} name={draft.name} status={status} />
+        <EditorLine offers={editing?.offers?.[rootId] ?? null} root={rootId} rootName={names(rootId)} inView={draft.show} reason={reason} nameOf={names} pressRef={undoPress} />
+      </div>
       <div className={styles.upper}>
         <div className={styles.houses} data-rehearsal>
           <p className={cx(text.m, styles.coolLabel)} data-rehearsing>
@@ -790,7 +790,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
           <div className={styles.settings}>
             {looksOpen ? (
               <div className={styles.looks}>
-              <LooksPanel
+              <Presets
                 forName={null}
                 disabled={reason}
                 reasonFor={contains}

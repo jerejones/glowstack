@@ -38,11 +38,13 @@
   --pitch: 7px;
 }
 
-:global(html[data-shell='desktop']) .card .strip {
-  --h: 24px;
-  --k: 18px;
-  --t: 14px;
-  --pitch: 5px;
+@media (pointer: fine) {
+  .card .strip {
+    --h: 24px;
+    --k: 18px;
+    --t: 14px;
+    --pitch: 5px;
+  }
 }
 
 .strip::before {
@@ -129,9 +131,11 @@
   line-height: var(--type-d1-line);
 }
 
-:global(html[data-shell='desktop']) .card .pct {
-  font-size: var(--type-m-size);
-  line-height: var(--type-m-line);
+@media (pointer: fine) {
+  .card .pct {
+    font-size: var(--type-m-size);
+    line-height: var(--type-m-line);
+  }
 }
 
 .bolt {
@@ -174,9 +178,11 @@
   color: var(--t1);
 }
 
-:global(html[data-shell='desktop']) .card .heading {
-  font-size: var(--type-m-size);
-  line-height: var(--type-m-line);
+@media (pointer: fine) {
+  .card .heading {
+    font-size: var(--type-m-size);
+    line-height: var(--type-m-line);
+  }
 }
 
 .off .heading {

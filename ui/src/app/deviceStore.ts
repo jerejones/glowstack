@@ -3,9 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Where this device's settings are kept (app/device.ts says what they
-// are), read without the rest of that module: the first load reads two of
-// them (the name every session carries, and whether a look's arrow tries
-// it on first), and app/device.ts is not in it.
+// are), read without the rest of that module: what loads before it (the
+// name every session carries, main.tsx's ?tools=) reads them here.
 
 export const DEVICE_KEY = 'glowstack.device';
 
@@ -23,11 +22,6 @@ export function stored(): Record<string, unknown> {
 export function storedName(): string {
   const n = stored().name;
   return typeof n === 'string' ? n.slice(0, 40) : '';
-}
-
-/** storedTryFirst is whether this phone tries changes on screen first. */
-export function storedTryFirst(): boolean {
-  return stored().tryFirst === true;
 }
 
 /** keepTools keeps ?tools=off (or on) from the address the app was opened at as this device's setting (main.tsx, once). */

@@ -55,6 +55,14 @@
   }
 }
 
+/* A phone or a narrow window: the tree, then the rest, in one column. */
+@media (max-width: 899.98px) {
+  .body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+}
+
 .treePanel {
   display: flex;
   flex-direction: column;
@@ -379,6 +387,13 @@ h2.heading {
   border: 1px solid var(--line2); /* not text: the editor's edge */
   border-radius: var(--radius-14);
   background: var(--s2);
+}
+
+/* A phone or a narrow window: the editor's fields one under another (after .editor, so it wins). */
+@media (max-width: 899.98px) {
+  .editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .editorName,

@@ -284,7 +284,7 @@ export function nameWords(words: string): { em: number; w: number; h: number } {
 export const StripPointing = createContext<{ point: (by: string, k: number | null) => void; pick: (k: number) => void; shown: number | null } | null>(null);
 
 /** A strip's name in a list: a button that points at it and keeps it, where the page points (StripPointing); else its name. */
-export function StripName({ site, strip, className, label }: { site: Site; strip: number; className: string | undefined; label?: string }) {
+export function StripName({ site, strip, className, label }: { site: Site; strip: number; className?: string | undefined; label?: string }) {
   const p = useContext(StripPointing);
   const words = label ?? stripName(site, strip);
   // Gone (another view, another list), it points no more: neither its pointer nor its keyboard is kept (pointing.ts).
@@ -921,7 +921,7 @@ export function powerParts(input: ViewInput): ViewParts {
                   {outputRows(site, c).map((o) => (
                     <li key={o.output} className={cx(text.m)} data-output={o.output}>
                       <span className={styles.outNum}>{o.output}</span>
-                      <span className={styles.outStrips}>{o.strips.length === 0 ? 'Nothing connected' : o.strips.map((k, i) => <span key={k}>{i > 0 && ', '}<StripName site={site} strip={k} className={undefined} /></span>)}</span>
+                      <span className={styles.outStrips}>{o.strips.length === 0 ? 'Nothing connected' : o.strips.map((k, i) => <span key={k}>{i > 0 && ', '}<StripName site={site} strip={k} /></span>)}</span>
                       <span className={styles.outTrack}><span className={styles.outBar} style={vars({ '--share': `${share(o.drawn, top) * 100}%` })} /></span>
                       <span className={styles.num}>{o.held && <Bolt size={14} />}{o.value}</span>
                     </li>

@@ -22,9 +22,11 @@
   color: var(--t1);
 }
 
-:global(html[data-shell='desktop']) .name {
-  font-size: var(--type-m-size);
-  line-height: var(--type-m-line);
+@media (pointer: fine) {
+  .name {
+    font-size: var(--type-m-size);
+    line-height: var(--type-m-line);
+  }
 }
 
 .word {

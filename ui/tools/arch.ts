@@ -8,7 +8,7 @@
 //   1. Zero file-level circular dependencies across ui/src/ (static imports,
 //      re-exports, dynamic import(), and CSS @import).
 //   2. Layered dependency DAG and feature isolation:
-//        styles <- api <- { house, kit } <- app <- { phone, studio, show, workshop } <- main.tsx
+//        styles <- api <- { house, kit } <- app <- { pages, show, workshop } <- main.tsx
 //      Feature surfaces do not import sibling feature surfaces except through
 //      explicitly documented shell routing mounts (SHELL_MOUNTS) or the
 //      shrink-only migration list (DEBT_EDGES).
@@ -18,7 +18,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-type Layer = 'styles' | 'api' | 'root' | 'house' | 'kit' | 'app' | 'phone' | 'studio' | 'show' | 'workshop' | 'main';
+type Layer = 'styles' | 'api' | 'root' | 'house' | 'kit' | 'app' | 'pages' | 'show' | 'workshop' | 'main';
 
 const ALLOWED_LAYERS: Record<Layer, ReadonlySet<Layer>> = {
   styles: new Set<Layer>(['styles']),
@@ -27,11 +27,10 @@ const ALLOWED_LAYERS: Record<Layer, ReadonlySet<Layer>> = {
   house: new Set<Layer>(['house', 'api', 'styles', 'root']),
   kit: new Set<Layer>(['kit', 'api', 'styles', 'root']),
   app: new Set<Layer>(['app', 'kit', 'house', 'api', 'styles', 'root']),
-  phone: new Set<Layer>(['phone', 'app', 'kit', 'house', 'api', 'styles', 'root']),
-  studio: new Set<Layer>(['studio', 'app', 'kit', 'house', 'api', 'styles', 'root']),
+  pages: new Set<Layer>(['pages', 'app', 'kit', 'house', 'api', 'styles', 'root']),
   show: new Set<Layer>(['show', 'app', 'kit', 'house', 'api', 'styles', 'root']),
   workshop: new Set<Layer>(['workshop', 'app', 'kit', 'house', 'api', 'styles', 'root']),
-  main: new Set<Layer>(['main', 'app', 'kit', 'house', 'api', 'styles', 'root', 'phone', 'studio', 'show', 'workshop']),
+  main: new Set<Layer>(['main', 'app', 'kit', 'house', 'api', 'styles', 'root', 'pages', 'show', 'workshop']),
 };
 
 /**
@@ -39,28 +38,27 @@ const ALLOWED_LAYERS: Record<Layer, ReadonlySet<Layer>> = {
  * kit/house integration points. Every entry must exist in src/.
  */
 export const SHELL_MOUNTS: Record<string, string> = {
-  'app/App.tsx -> phone/DashCard.tsx': 'top-level app shell renders dashboard cards for the overview',
-  'app/App.tsx -> phone/PhoneShell.tsx': 'top-level app shell mounts the phone shell',
-  'app/App.tsx -> studio/DesktopShell.tsx': 'top-level app shell lazy-mounts the desktop shell',
+  'app/App.tsx -> pages/DashCard.tsx': 'the app lazy-mounts the dashboard card, the route with no shell',
+  'app/App.tsx -> pages/Shell.tsx': 'the app mounts the one shell',
   'kit/ListRow.tsx -> app/Link.tsx': 'navigable list rows render app router links',
   'kit/Overlays.tsx -> app/LightsGate.tsx': 'modal overlays gate light-changing actions via LightsGate',
   'kit/Sheet.tsx -> app/LightsGate.tsx': 'sheets gate light-changing actions via LightsGate',
   'kit/reason.tsx -> app/LightsGate.tsx': 'gated kit controls read LightsGate connection state',
-  'phone/PhoneShell.tsx -> workshop/HealthDetail.tsx': 'phone shell lazy-mounts Workshop health detail route',
-  'phone/PhoneShell.tsx -> workshop/Workshop.tsx': 'phone shell lazy-mounts Workshop overview route',
-  'phone/PhoneShell.tsx -> workshop/calibrate/Calibrate.tsx': 'phone shell lazy-mounts Workshop calibration route',
-  'phone/PhoneShell.tsx -> workshop/views/PhoneViews.tsx': 'phone shell lazy-mounts Workshop views route',
-  'studio/DesktopShell.tsx -> show/ShowEditor.tsx': 'desktop shell lazy-mounts the Show Editor route',
-  'studio/DesktopShell.tsx -> workshop/WorkshopPage.tsx': 'desktop shell lazy-mounts the Workshop desk route',
+  'pages/Shell.tsx -> show/ShowEditor.tsx': 'the shell lazy-mounts the Show editor route',
+  'pages/Shell.tsx -> workshop/DeskPlaces.tsx': 'the shell lazy-mounts the Workshop places route',
+  'pages/Shell.tsx -> workshop/DeskSchedule.tsx': 'the shell lazy-mounts the Workshop schedule route',
+  'pages/Shell.tsx -> workshop/HealthDetail.tsx': 'the shell lazy-mounts the Workshop health detail route',
+  'pages/Shell.tsx -> workshop/Workshop.tsx': 'the shell lazy-mounts the Workshop overview route',
+  'pages/Shell.tsx -> workshop/calibrate/Calibrate.tsx': 'the shell lazy-mounts the Workshop calibration route',
+  'pages/Shell.tsx -> workshop/paths/TravelPaths.tsx': 'the shell lazy-mounts the Workshop travels route',
+  'pages/Shell.tsx -> workshop/views/PhoneViews.tsx': 'the shell lazy-mounts the Workshop views route',
 };
 
 /**
  * Shrink-only cross-layer migration list. Do NOT add new entries here; burn
  * existing entries down by moving shared concepts to app/ or kit/.
  */
-export const DEBT_EDGES: Record<string, string> = {
-  'show/ShowEditor.tsx -> studio/LooksPanel.tsx': 'shared desktop Looks sidebar; keep or promote to app/ if decoupled from studio/stack',
-};
+export const DEBT_EDGES: Record<string, string> = {};
 
 function stripSrc(file: string): string {
   return file.startsWith('src/') ? file.slice(4) : file;

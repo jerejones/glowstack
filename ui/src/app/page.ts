@@ -2,14 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Which page a location is, and its name: what both shells draw and title
-// it by (Screens.tsx's usePage), as a plain function of the route, the
-// site and the shell, so a test can say what each screen should be
+// Which page a location is, and its name: what the shell draws and titles
+// it by (Screens.tsx's usePage), as a plain function of the route and the
+// site, so a test can say what each screen should be
 // called from the same rule.
 
 import { check, type Named } from './check.ts';
 import { stripLights } from '../house/geometry.ts';
-import { heading, screenKey, type Match, type Param, type Shell } from './routes.ts';
+import { heading, screenKey, type Match, type Param } from './routes.ts';
 import type { Location } from './router.ts';
 import { WORDS } from '../words.ts';
 
@@ -21,13 +21,13 @@ export type Page =
 /**
  * pageOf is the page a matched location shows: not found when nothing
  * matched or an id it names does not exist (with the site, once it is
- * known), else the page and its name in the shell (a place's own name).
+ * known), else the page and its name (a place's own name).
  */
-export function pageOf(m: Match | null, path: string, site: Named | null, shell: Shell, looks?: readonly { id: string; name: string }[] | null): Page {
+export function pageOf(m: Match | null, path: string, site: Named | null, looks?: readonly { id: string; name: string }[] | null): Page {
   if (m === null) return { kind: 'unknown', path };
   const c = check(m, site);
   if (!c.ok) return { kind: 'missing', match: m, param: c.param, id: c.id };
-  return { kind: 'page', match: m, heading: ownName(m, c.names, site, looks) ?? heading(m, shell) };
+  return { kind: 'page', match: m, heading: ownName(m, c.names, site, looks) ?? heading(m) };
 }
 
 /** whyTitle names the light path of a look or a strip by it (WP4's P8). */
@@ -99,15 +99,13 @@ export function pageTitle(page: Page): string {
 export interface Message {
   title: string;
   line: string;
-  /** Where the link goes, relative to the mount ('' is Tonight, or the studio). */
+  /** Where the link goes, relative to the mount ('' is Tonight). */
   to: string;
   action: string;
-  /** A desk job's one line on where the phone shows what the page is about, with its link (FX5c, WR22). */
-  also?: { line: string; to: string; action: string };
 }
 
-/** notFound is what a page that is not there says, by what is missing, with the way back for the shell. */
-export function notFound(page: Exclude<Page, { kind: 'page' }>, shell: Shell): Message {
+/** notFound is what a page that is not there says, by what is missing, with the way back. */
+export function notFound(page: Exclude<Page, { kind: 'page' }>): Message {
   let title: string = WORDS.noPage;
   let line = '';
   if (page.kind === 'unknown') line = WORDS.noPageWhy(page.path);
@@ -115,40 +113,5 @@ export function notFound(page: Exclude<Page, { kind: 'page' }>, shell: Shell): M
   else if (page.param === 'strip') [title, line] = [WORDS.noStrip, WORDS.noStripWhy(page.id)];
   else if (page.param === 'view') [title, line] = [WORDS.noView, WORDS.noViewWhy(page.id)];
   else if (page.param === 'tile') [title, line] = [WORDS.noTile, WORDS.noTileWhy(page.id)];
-  return { title, line, to: '', action: WORDS.goTo(shell) };
-}
-
-/**
- * The 'later' desk routes the phone has built: at a desk they say a phone has them now (review 2, S2). WP7 built
- * This phone (device), Manage looks and a try-on's settings screens (the desk's panel has its own).
- */
-const ON_PHONE = new Set(['place', 'light', 'house-places', 'dimmers', 'why-look', 'why-place', 'why-strip', 'device', 'looks-manage', 'try-more', 'try-setting']);
-
-/** notAtDesk is what a page whose desk view a later package builds says at a desk: its name, that, where it is now if anywhere, and the way back to the studio. */
-export function notAtDesk(title: string, route: string): Message {
-  // This phone's settings are a phone's: at a desk the address says so, never that a desk setting is to come (WS22).
-  if (route === 'device') return { title, line: WORDS.deviceAtDesk, to: '', action: WORDS.backToStudio };
-  return { title, line: ON_PHONE.has(route) ? WORDS.notAtDeskOnPhone : WORDS.notAtDesk, to: '', action: WORDS.backToStudio };
-}
-
-/**
- * Where the phone already shows what each Workshop desk page is about (FX5c, WR22): one line and its link, promising
- * nothing the phone does not have. No read-only copy of the page is made for the phone.
- */
-export const DESK_JOB_ALSO: Readonly<Record<string, { line: string; to: string; action: string }>> = {
-  'workshop/places': { line: 'A place’s strips and its zone are shown in the Places view.', to: 'workshop/views/places', action: 'Open the Places view' },
-  'workshop/travel': { line: 'A path’s strips and its length are shown in the Travel view.', to: 'workshop/views/travel', action: 'Open the Travel view' },
-  'workshop/schedule': { line: 'A timed look that is on is tagged on Tonight; when one next runs is read at a desk.', to: '', action: 'Open Tonight' },
-};
-
-/**
- * deskJob is what a page the phone does not do says: its name, that it is done at a desk, and the way back: to
- * the Workshop for one of its desk pages (Places, Travel paths, Schedule), which lists them, else to Tonight.
- */
-export function deskJob(title: string, path = ''): Message {
-  if (path.startsWith('workshop/')) {
-    const also = DESK_JOB_ALSO[path.split(/[?#]/)[0]!];
-    return { title, line: WORDS.deskJob, to: 'workshop', action: WORDS.backToWorkshop, ...(also ? { also } : {}) };
-  }
-  return { title, line: WORDS.deskJob, to: '', action: WORDS.backToTonight };
+  return { title, line, to: '', action: WORDS.goTo };
 }

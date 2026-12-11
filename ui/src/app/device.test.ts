@@ -10,10 +10,10 @@ test('stored settings: the defaults for anything missing or wrong', () => {
   assert.deepEqual(parse(null), DEFAULTS);
   assert.deepEqual(parse('not json'), DEFAULTS);
   assert.deepEqual(parse('[1]'), DEFAULTS);
-  assert.deepEqual(parse('{"tools":false,"tryFirst":true}'), { tools: false, tryFirst: true, leftPanel: true });
-  // The studio's left column (FX10): shown unless it was hidden, and kept hidden across a reload.
-  assert.equal(parse('{"leftPanel":false}').leftPanel, false);
-  assert.equal(parse('{"leftPanel":"no"}').leftPanel, true);
+  assert.deepEqual(parse('{"tools":false,"tryFirst":true}'), { tools: false, tryFirst: true });
+  // A desk's defaults try changes on first; a phone's change it live.
+  assert.deepEqual(parse(null, { tools: true, tryFirst: true }), { tools: true, tryFirst: true });
+  assert.deepEqual(parse('{"tryFirst":false}', { tools: true, tryFirst: true }).tryFirst, false);
   assert.deepEqual(parse('{"tools":"no"}'), DEFAULTS);
 });
 

@@ -149,9 +149,11 @@
   cursor: default;
 }
 
-:global(html[data-shell='desktop']) .dial {
-  --size: 136px;
-  --thumb: 26px;
-  --box: var(--h-chip);
+@media (pointer: fine) {
+  .dial {
+    --size: 136px;
+    --thumb: 26px;
+    --box: var(--h-chip);
+  }
 }
 

@@ -19,8 +19,10 @@
 }
 
 /* Compact (K-dense), at a desk only: the desk's short row, 40 px, still growing with wrapped words. */
-:global(html[data-shell='desktop']) .compact {
-  min-height: var(--h-row-sm);
+@media (pointer: fine) {
+  .compact {
+    min-height: var(--h-row-sm);
+  }
 }
 
 .picture {
@@ -45,9 +47,11 @@
   line-height: var(--type-b-line);
 }
 
-:global(html[data-shell='desktop']) .name {
-  font-size: var(--type-m-size);
-  line-height: var(--type-m-line);
+@media (pointer: fine) {
+  .name {
+    font-size: var(--type-m-size);
+    line-height: var(--type-m-line);
+  }
 }
 
 .sub,

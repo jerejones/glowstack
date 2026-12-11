@@ -69,8 +69,8 @@ export interface SettingsColumnProps extends Gated {
   /** A change that did not take, by the settings it was for ("blend+opacity"): said under the row that made it. */
   errors?: Readonly<Record<string, string>>;
   /**
-   * How closely its rows sit (K-dense, for the studio's panel at a desk, FX2d): 'regular', as always; 'compact', at a
-   * desk only (html[data-shell='desktop']; a phone draws 'regular' to the pixel whatever is passed), the rows 12 px
+   * How closely its rows sit (K-dense, FX2d): 'regular', as always; 'compact', with a fine pointer only
+   * (@media (pointer: fine); a touch screen draws 'regular' to the pixel whatever is passed), the rows 12 px
    * apart (20), a list row 40 px (--h-row-sm, not 52), a length's units and its "Type it in" on one line. Every control
    * keeps the desk's 24 px least, its name, its focus ring and its keys.
    */

@@ -14,12 +14,17 @@
 
 .stage {
   position: relative;
-  height: var(--stage-h, 260px);
+  /* A share of the first screen (the small viewport), between 120 and 260 px, so what follows starts on it. */
+  height: clamp(120px, 34svh, 260px);
   min-width: 0;
 }
 
-.house[data-shell='desktop'] .stage {
-  height: 440px;
+/* A desk's own picture (a whole-width Workshop page) is taller; a phone's picture keeps its share of the 480 px column
+   at every width (Tonight, a place, the try-on beside the stack). */
+@media (min-width: 900px) and (min-height: 560px) {
+  .house[data-shell='desktop'] .stage {
+    height: 440px;
+  }
 }
 
 /* The studio's: the picture takes the room it is given, and its key line
@@ -165,19 +170,19 @@
    then one 44 px control for the rest. Reset view at its start and Places at its end keep their slots: the line is
    44 px whatever the key holds, before its marks arrive and after, so nothing beside or under it moves when the house
    draws (T-search's cause, removed rather than worked around). */
-.house[data-shell='phone']:not([data-fill]):not([data-key-below]) .keyline {
-  position: relative; /* the key's measured copy (.keyMeasure) is laid out here, inside the house's own box */
+/* Keyed off the same attributes the key measures by (data-shell, data-key-one-line), so the layout and the
+   measurement agree at every width. */
+.house[data-shell='phone'][data-key-one-line]:not([data-fill]):not([data-key-below]) .keyline {
   flex-wrap: nowrap;
 }
 
-.house[data-shell='phone']:not([data-fill]):not([data-key-below]) .keyline > .start,
-.house[data-shell='phone']:not([data-fill]):not([data-key-below]) .keyline > .end {
+.house[data-shell='phone'][data-key-one-line]:not([data-fill]):not([data-key-below]) .keyline > .start,
+.house[data-shell='phone'][data-key-one-line]:not([data-fill]):not([data-key-below]) .keyline > .end {
   flex: none;
 }
 
-.house[data-shell='phone']:not([data-fill]):not([data-key-below]) .keyline > .key {
-  flex: 1 1 0;
-  min-width: 0;
+.house[data-shell='phone'][data-key-one-line]:not([data-fill]):not([data-key-below]) .keyline > .key {
+  justify-content: flex-start;
 }
 
 /* The studio's key under its picture (under 1280 px; HouseStage's keyOneLine): one line, as the phone's, centered
@@ -266,8 +271,11 @@
   transition: filter var(--dur-step);
 }
 
-.house[data-shell='desktop'] .reset {
-  min-height: 32px;
+/* With a mouse it is a 32 px control; a touch screen at any width keeps 44 px. */
+@media (pointer: fine) {
+  .reset {
+    min-height: 32px;
+  }
 }
 
 .reset[data-hovered] {
@@ -439,14 +447,6 @@
   min-height: 24px;
   color: inherit;
   text-decoration: underline;
-}
-
-/* The model's layers' "Show" (FX8) on the picture's own bottom left corner: over the canvas and its handles, in no line. */
-.layersOn {
-  position: absolute;
-  z-index: 2;
-  left: var(--space-8);
-  bottom: var(--space-8);
 }
 
 /* Reset view on the picture's own corner, where it has no key line (the show editor's pictures). */
