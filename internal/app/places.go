@@ -14,12 +14,11 @@ import (
 	"github.com/jerejones/glowstack/internal/layout"
 )
 
-// Places kept by the app (slice E7): the overlay in the data folder's
+// Places kept by the app: the overlay in the data folder's
 // library.yaml's places names, orders and groups places over areas.yaml. It never
 // changes which lights a place is, so the stack, the outputs and the WLED
 // devices' segments are as they were; only the words and the order a
-// screen shows change. The section is the owner's too (decision 16 in the
-// records): one that does not load is never written over. A hand edit of
+// screen shows change. The section is the owner's too: one that does not load is never written over. A hand edit of
 // library.yaml not yet reloaded is written over by the next write.
 
 // Errors a places write refuses with. Neither writes anything.
@@ -32,33 +31,11 @@ var (
 	ErrPlacesShadow = errors.New("that id is the config's")
 )
 
-// HouseHeld reports whether someone holds the dimmers' or the stack's
-// lock now, each of which the frame loop takes (tests: a
-// file's read or write must never happen with one held, decision 25). It
-// takes none for longer than a moment.
-func (a *App) HouseHeld() bool {
-	if !a.levels.stateMu.TryLock() {
-		return true
-	}
-	a.levels.stateMu.Unlock()
-	return a.Stack.Held()
-}
-
-// DataHeld reports whether the data gate is held now (tests).
-func (a *App) DataHeld() bool {
-	if a.dataMu.TryLock() {
-		a.dataMu.Unlock()
-		return false
-	}
-	return true
-}
-
 // ErrPlacesWrite: library.yaml's places could not be written; nothing changed.
 var ErrPlacesWrite = errors.New("library.yaml couldn't be written")
 
-// PlacesWrite is one write of the overlay (slice E7: names, order,
-// groups, and E5's marks): the overlay as it is to be, and its change for
-// the history and the watch.
+// PlacesWrite is one write of the overlay (names, order, groups and
+// marks): the overlay as it is to be, and its change for the history.
 type PlacesWrite struct {
 	Places config.Places
 	// Last is the command's last check before the rename (its deadline);
@@ -68,18 +45,10 @@ type PlacesWrite struct {
 	By   journal.By
 	Text string
 	IDs  []string
-	// Things and Words are what the writer says it changed, for the watch
-	// (WatchPlaces), which the app does not read.
-	Things []string
-	Words  string
-	// Commit, if set, is called once the overlay is published and the
-	// watch told, with the gate still held: the command registers its undo
-	// items there. It must not fail.
-	Commit func()
 }
 
 // SetPlaces writes library.yaml's places and puts the overlay in use, under the data
-// gate and no house lock (the build's decision 25). First everything that
+// gate and no house lock. First everything that
 // can fail: the file must load (one that doesn't is never written over),
 // no group may take an id the config defines, the overlay is encoded.
 // Then one Keep: the deadline, the comparison with what Glowstack read,
@@ -117,49 +86,10 @@ func (h Held) SetPlaces(w PlacesWrite) (note string, told func(), err error) {
 	publish := func() {
 		a.publishHouse(func(s *Snapshot) { s.Config = &next; s.Gen++ })
 	}
-	commit := func() {
-		a.placesChanged(PlacesChange{By: w.By, Things: w.Things, Words: w.Words})
-		if w.Commit != nil {
-			w.Commit()
-		}
-	}
-	if err := h.Keep(config.LibPlaces, data, w.Last, publish, commit); err != nil {
+	if err := h.Keep(config.LibPlaces, data, w.Last, publish); err != nil {
 		return "", nil, err
 	}
 	return note, func() { a.notifyOverlayWritten(w.By, journal.Place, w.IDs, w.Text) }, nil
-}
-
-// PlacesChange is a change of the places the watch is told of: a
-// command's write of the overlay, with what it says it changed, or a
-// reload, with nothing said of what it changed.
-type PlacesChange struct {
-	By journal.By
-	// Reload is set for every reload, whatever it changed, nothing
-	// included: the config files, library.yaml's places or both may have changed,
-	// and nothing compares them (the build's decision 18; WP12 review 8).
-	Reload bool
-	// Things and Words are a command's write's, as it gave them to
-	// SetPlaces.
-	Things []string
-	Words  string
-}
-
-// WatchPlaces sets fn to be told of every change of what places are, how
-// they are named and grouped and in what order, with the data lock held,
-// at the one point each passes, before anyone else can change it: a
-// command's write of the overlay, once it is published, and every reload. It is the equivalent of stack.Stack.Watch and
-// WatchDimmers, for undo's marks. fn must be quick.
-func (a *App) WatchPlaces(fn func(PlacesChange)) {
-	a.placesWatch.Store(&fn)
-}
-
-// placesChanged tells the watch of a change. Every writer of the overlay,
-// and every reload, calls it with the data lock held
-// (TestEveryPlacesChangeIsWatched).
-func (a *App) placesChanged(c PlacesChange) {
-	if fn := a.placesWatch.Load(); fn != nil {
-		(*fn)(c)
-	}
 }
 
 // notifyOverlayWritten records an overlay write (places or travels) in

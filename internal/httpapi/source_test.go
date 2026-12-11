@@ -61,12 +61,13 @@ func TestNativeAPIChangesAreTheAPIs(t *testing.T) {
 	if es[0].Text != "API put Solid on Porch" || es[4].Text != "API took Solid off Porch" {
 		t.Errorf("texts %q / %q", es[0].Text, es[4].Text)
 	}
-	d := f.app.Dimmers()
-	if d.Master.By != journal.API || d.Master.Level != 0.5 || d.Zones["porch"].By != journal.API || !d.Zones["porch"].At.Equal(t0) {
-		t.Errorf("dimmers %+v", d)
+	for _, e := range es {
+		if e.By != journal.API {
+			t.Errorf("%s by %+v", e.What, e.By)
+		}
 	}
-	if !d.Zones["front"].By.IsZero() {
-		t.Errorf("front was never set but says %+v", d.Zones["front"].By)
+	if d := f.app.Brightness(); d.Master != 0.5 {
+		t.Errorf("dimmers %+v", d)
 	}
 }
 
@@ -149,17 +150,12 @@ func TestReloadDroppingALook(t *testing.T) {
 	}
 }
 
-// The history and who set the dimmers survive a restart, in state.json's
-// dimmers.
-func TestHistoryAndDimmersSurviveARestart(t *testing.T) {
+// The dimmers survive a restart, in state.json's dimmers.
+func TestDimmersSurviveARestart(t *testing.T) {
 	f := newFixture(t, nil)
-	f.push("porch", "#ff0000", nil)
 	f.must(http.StatusOK, "PUT", "/api/v1/dimmers", map[string]any{"zones": map[string]any{"porch": 0.25}})
 	f.restart()
-	if es := f.app.Journal.Entries(); len(es) != 2 || es[1].What != journal.Dimmer {
-		t.Fatalf("history after restart %+v", es)
-	}
-	if d := f.app.Dimmers(); d.Zones["porch"].By != journal.API || d.Zones["porch"].Level != 0.25 {
+	if d := f.app.Brightness(); d.Zones["porch"] != 0.25 {
 		t.Errorf("dimmers after restart %+v", d)
 	}
 	b, err := os.ReadFile(filepath.Join(f.data, app.StateFile))
@@ -174,7 +170,7 @@ func TestHistoryAndDimmersSurviveARestart(t *testing.T) {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	if !slices.Equal(keys, []string{"master", "set_by", "zones"}) {
+	if !slices.Equal(keys, []string{"master", "zones"}) {
 		t.Errorf("state.json %s", b)
 	}
 }
@@ -249,40 +245,5 @@ func TestPinAndUnpinSaySo(t *testing.T) {
 	if es[0].What != journal.PinLook || es[0].Text != "API pinned Test red" ||
 		es[1].What != journal.UnpinLook || es[1].Text != "API unpinned Test red" {
 		t.Errorf("pins recorded as %+v", es)
-	}
-}
-
-// If a level was changed by hand in state.json, who set that dimmer is no
-// longer known.
-func TestDimmerSetterDroppedWhenTheLevelMoved(t *testing.T) {
-	f := newFixture(t, nil)
-	f.must(http.StatusOK, "PUT", "/api/v1/dimmers", map[string]any{"master": 0.5, "zones": map[string]any{"porch": 0.25, "front": 0.75}})
-	if err := f.app.Close(); err != nil {
-		t.Fatal(err)
-	}
-	// A hand edit that sets porch to 40%.
-	path := filepath.Join(f.data, app.StateFile)
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc map[string]any
-	if err := json.Unmarshal(b, &doc); err != nil {
-		t.Fatal(err)
-	}
-	doc["dimmers"].(map[string]any)["zones"].(map[string]any)["porch"] = 0.4
-	if b, err = json.Marshal(doc); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, b, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	f.start()
-	d := f.app.Dimmers()
-	if d.Master.By != journal.API || d.Zones["front"].By != journal.API {
-		t.Errorf("unchanged dimmers lost their setter: %+v", d)
-	}
-	if !d.Zones["porch"].By.IsZero() || d.Zones["porch"].Level != 0.4 {
-		t.Errorf("porch, changed by the old binary, still names %+v", d.Zones["porch"])
 	}
 }

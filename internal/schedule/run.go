@@ -233,8 +233,7 @@ func (e Entry) Skips(from Date, days int, s Site) []Skip {
 
 // skipWords says why the entry does not run over a stretch: the reason
 // alone ("sunset is not before 8:00 pm"), no dates. A screen writes the
-// stretch's dates in its own words around it, from From and To (FX3c,
-// WS42: a span written twice, or a year's stretch written without its
+// stretch's dates in its own words around it, from From and To (a span written twice, or a year's stretch written without its
 // years, read as a range that ends before it begins).
 func (e Entry) skipWords(k Skip) string {
 	switch k.Kind {

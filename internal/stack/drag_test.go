@@ -15,20 +15,17 @@ import (
 )
 
 // stackHeld is the size of what a stack holds: its entries (length and
-// capacity), its listeners, the order keys' top, and what its live
-// layers hold (parameters, places, phases).
+// capacity), its listeners, and what its live layers hold (parameters,
+// places, phases).
 type stackHeld struct {
 	entries, capacity, onChange, onEvent int
-	keyBits, params, places, phases      int
+	params, places, phases               int
 }
 
 func heldByStack(s *Stack) stackHeld {
-	s.lock()
+	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := stackHeld{entries: len(s.entries), capacity: cap(s.entries), onChange: len(s.onChange), onEvent: len(s.onEvent)}
-	if s.keys.top != nil {
-		h.keyBits = s.keys.top.Num().BitLen() + s.keys.top.Denom().BitLen()
-	}
 	for _, e := range s.entries {
 		h.params += len(e.Params)
 		h.places += len(e.Targets) + len(e.Except)
@@ -42,8 +39,7 @@ func heldByStack(s *Stack) stackHeld {
 // second, with a frame after every three changes, as a drag and the frame
 // loop do. The change of place is part of it too (a place dragged). After
 // the first 1,200 changes, the next 1,200 leave the stack what it was
-// (stackHeld): every change replaces an entry, never adds one; a
-// transaction's copies and events are let go of at its commit; the
+// (stackHeld): every change replaces an entry, never adds one; the
 // looks' phases, values and places are one of each, not one per change.
 func TestALongDragKeepsTheStackItsSize(t *testing.T) {
 	t.Parallel()

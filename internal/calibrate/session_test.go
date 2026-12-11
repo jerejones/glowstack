@@ -157,8 +157,8 @@ func TestTheUIsEndBoundsHoldAfterTheOldAPI(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	end := Target{Kind: KindEnd, Run: "shed-eave", End: EndLast}
-	f.ok(f.m.Start(&end))
-	st := f.ok(f.m.Set(-1, 483)) // the old API may reach past the config's end
+	f.ok(f.m.Wide(cli).Start(&end))
+	st := f.ok(f.m.Wide(cli).Set(-1, 483)) // the old API may reach past the config's end
 	if st.Cursors[0].Index != 483 {
 		t.Fatalf("old API: %d", st.Cursors[0].Index)
 	}
@@ -174,18 +174,17 @@ func TestTheUIsEndBoundsHoldAfterTheOldAPI(t *testing.T) {
 }
 
 // Practice saves nothing: a pass's last corner, a light out, the config's
-// figure again and Undo of a saved step leave the file as it was.
+// figure again leave the file as it was.
 func TestPracticeSavesNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
-	f.ok(f.m.Start(&eaveMid))
-	f.ok(f.m.Confirm(ConfirmOptions{})) // a real step, saved by the old API
+	f.ok(f.m.Wide(cli).Start(&eaveMid))
+	f.ok(f.m.Wide(cli).Confirm(ConfirmOptions{})) // a real step, saved by the old API
 	before := f.file()
 	c := screenA
 	c.Practice = true
 	op := f.m.As(c)
 	steps := []func() (State, error){
-		func() (State, error) { return op.Undo(UndoOptions{Confirm: true}) },
 		func() (State, error) { return op.Aim(eaveMid, AimOptions{}) },
 		func() (State, error) { return op.Out(false) },
 		func() (State, error) { return op.Forget(&Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}) },
@@ -224,7 +223,7 @@ func TestAScreenNeverResumesTheOldAPIsControllerTargets(t *testing.T) {
 			name := legacy.Kind + ", " + how
 			f := newFixture(t, exampleDir+"/data", nil)
 			f.m.SetClock(f.clock)
-			f.ok(f.m.Start(&legacy))
+			f.ok(f.m.Wide(cli).Start(&legacy))
 			op := f.m.As(screenA)
 			switch how {
 			case "stopped":
@@ -278,17 +277,6 @@ func TestAScreenNeverResumesTheOldAPIsControllerTargets(t *testing.T) {
 			}
 		}
 	}
-	// A dead range the old API saved, undone from a screen: the record goes,
-	// and the session does not take the range back as its target.
-	f := newFixture(t, exampleDir+"/data", nil)
-	dead := Target{Kind: KindDead, Controller: "shed", Indices: []int{10, 12}}
-	f.ok(f.m.Start(&dead))
-	f.ok(f.m.Confirm(ConfirmOptions{}))
-	f.ok(f.m.As(screenA).Aim(eaveMid, AimOptions{}))
-	st := f.ok(f.m.As(screenA).Undo(UndoOptions{}))
-	if st.Target != nil && (st.Target.Kind == KindDead || st.Target.Kind == KindBands) {
-		t.Errorf("undo from a screen brought back %v", st.Target)
-	}
 }
 
 // expiry is when the session goes idle by itself if nothing touches it.
@@ -309,8 +297,7 @@ func (f *fixture) publicState() string {
 	return string(b) + string(layers) + string(file)
 }
 
-// Only a change of the calibration's state renews the lease (decision
-// E6.12): every calibration call, in every state a session can be in,
+// Only a change of the calibration's state renews the lease: every calibration call, in every state a session can be in,
 // on time and late, nine minutes into the lease on the test clock. For
 // each: the state changed if and only if the expiry moved (cal.keep,
 // "keep going", renews by itself); and with the clock run on, the session
@@ -366,7 +353,6 @@ func TestOnlyAChangeOfStateRenewsTheLease(t *testing.T) {
 		{"works", func(_ *fixture, op Op) (State, error) { return op.Out(true) }},
 		{"pass", func(_ *fixture, op Op) (State, error) { return op.Pass("shed-eave") }},
 		{"back", func(_ *fixture, op Op) (State, error) { return op.Back() }},
-		{"undo", func(_ *fixture, op Op) (State, error) { return op.Undo(UndoOptions{Confirm: true}) }},
 		{"photo", func(_ *fixture, op Op) (State, error) { return op.Photo(PhotoOptions{Scope: "everything"}) }},
 		{"photo as it is", func(_ *fixture, op Op) (State, error) { return op.Photo(PhotoOptions{}) }},
 		{"photo, the strip", func(_ *fixture, op Op) (State, error) {
@@ -430,15 +416,12 @@ func TestOnlyAChangeOfStateRenewsTheLease(t *testing.T) {
 		{"a gap", "start elsewhere", true},
 		{"a gap", "start", true},
 		{"a gap", "stop", true},
-		{"a gap", "undo", false},
 		{"a gap", "works", false},
 		{"a light out", "confirm gap", true},
 		{"a light out", "nudge by 0", true},
 		{"a light out", "out", false},
 		{"a light out", "set", false},
 		{"a light out", "set light", false},
-		{"a light out", "undo", false},
-		{"a light out", "undo", true},
 		{"a light out", "works", true},
 		{"a pass with one held", "aim at the target it has", false},
 		{"a pass with one held", "back", false},
@@ -632,11 +615,11 @@ func (f *fixture) dump() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.save()
-	return fmt.Sprintf("gen=%d reloaded=%v wide=%v %s touched=%v message=%q checks=%v done=%+v n=%d steps=%v",
-		m.view.Gen, m.reloaded.Load(), s.wide, m.fingerprint(), s.touched, s.message, s.checks, s.done, s.doneN, s.steps)
+	return fmt.Sprintf("gen=%d reloaded=%v wide=%v %s touched=%v message=%q checks=%v done=%+v n=%d steps=%d",
+		m.view.Gen, m.reloaded.Load(), s.wide, m.fingerprint(), s.touched, s.message, s.checks, s.done, s.doneN, s.stepN)
 }
 
-// A no-op never undoes a reload it did not make (review 5, R8): another
+// A no-op never undoes a reload it did not make: another
 // writer saves the point the session is on at a new light, and before
 // anything reads the session a screen's no-op arrives. The cursor follows
 // the reload, the expiry stays, and a confirm saves the new light, not

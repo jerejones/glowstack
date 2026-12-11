@@ -10,9 +10,9 @@ import "fmt"
 // generation, the stack's version (every change to a look, fades finishing
 // included) and the dimmers' (every level set). Anything that can change
 // what the lights are sent moves it. A promise about the lights is worked
-// out at one version and holds only at it (review 6 of WP2, M1); a
+// out at one version and holds only at it; a
 // command acting on a promise names it, and refuses when the house has
-// moved (decision 19).
+// moved.
 type HouseVersion struct {
 	Gen, Stack, Dimmers uint64
 }
@@ -24,13 +24,7 @@ func (v HouseVersion) String() string { return fmt.Sprintf("%d.%d.%d", v.Gen, v.
 // before the stack's, as Change takes them.
 func (a *App) HouseVersion() HouseVersion {
 	lv := &a.levels
-	lv.lock()
+	lv.stateMu.Lock()
 	defer lv.stateMu.Unlock()
 	return HouseVersion{Gen: a.Current().Gen, Stack: a.Stack.Version(), Dimmers: lv.version}
-}
-
-// Version is the house's version as the change found it, before anything
-// it stages.
-func (h *House) Version() HouseVersion {
-	return HouseVersion{Gen: h.a.Current().Gen, Stack: h.Stack.Version(), Dimmers: h.a.levels.version}
 }

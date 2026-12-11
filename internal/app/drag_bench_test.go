@@ -81,7 +81,7 @@ func largeApp(tb testing.TB, c clock.Source) *App {
 	return a
 }
 
-// The drag criterion (decision 7 of the build's decisions, restating E2c's):
+// The drag criterion:
 // on the large site, by the medians of
 //
 //	go test ./internal/app -run XXX -bench '^Benchmark(DragFrame|ParameterEdit)$' -count 5

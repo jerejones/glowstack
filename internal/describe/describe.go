@@ -6,7 +6,7 @@
 // about how it moves, tags for mood and occasion, its main settings (at
 // most three) and how it combines with what is under it (See-through).
 // It is the derived default a look gets when its config has no
-// `describe` (docs/architecture.md, decisions E2.2 to E2.4), worked out
+// `describe`, worked out
 // from the look's pattern, its settings and its travel. Nothing here
 // names an engine type to a person: a tag is never a pattern or a kind
 // of travel.

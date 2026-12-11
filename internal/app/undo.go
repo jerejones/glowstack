@@ -76,7 +76,7 @@ func (a *App) Undoable(dragID, label string, change func() error) error {
 	u := &a.undo
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	a.levels.lock()
+	a.levels.stateMu.Lock()
 	same := dragID != "" && dragID == u.drag && len(u.undo) > 0
 	var step houseState
 	if !same {
@@ -86,7 +86,7 @@ func (a *App) Undoable(dragID, label string, change func() error) error {
 	if err := change(); err != nil || same {
 		return err
 	}
-	a.levels.lock()
+	a.levels.stateMu.Lock()
 	u.undo = append(u.undo, step)
 	if len(u.undo) > UndoDepth {
 		u.undo = slices.Delete(u.undo, 0, len(u.undo)-UndoDepth)
@@ -107,7 +107,7 @@ func (a *App) step(by journal.By, back bool) ([]string, error) {
 	u := &a.undo
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	a.levels.lock()
+	a.levels.stateMu.Lock()
 	from, to := &u.undo, &u.redo
 	if !back {
 		from, to = to, from
@@ -164,14 +164,14 @@ func (a *App) undoDone() func() {
 
 // UndoState is whether Undo and Redo have a step now.
 func (a *App) UndoState() UndoState {
-	a.levels.lock()
+	a.levels.stateMu.Lock()
 	defer a.levels.stateMu.Unlock()
 	return a.undo.state()
 }
 
 // OnUndo has fn told the undo state after every change of it.
 func (a *App) OnUndo(fn func(UndoState)) {
-	a.levels.lock()
+	a.levels.stateMu.Lock()
 	a.undo.watch = append(a.undo.watch, fn)
 	a.levels.stateMu.Unlock()
 }

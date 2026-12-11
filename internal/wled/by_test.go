@@ -23,9 +23,6 @@ func TestDeviceChangesAreAutomations(t *testing.T) {
 	if l.ChangedBy != front {
 		t.Errorf("layer changed by %+v, want %+v", l.ChangedBy, front)
 	}
-	if d := f.a.Dimmers().Zones["front"]; d.By != front {
-		t.Errorf("front dimmer set by %+v", d.By)
-	}
 	f.post(`{"seg": [{"id": 1, "on": false}]}`)
 	es := f.a.Journal.Entries()
 	if len(es) == 0 {
@@ -41,7 +38,7 @@ func TestDeviceChangesAreAutomations(t *testing.T) {
 	}
 	// Porch's device is the same source.
 	f.do(f.porch, "POST", "/json/state", `{"bri": 64}`)
-	if d := f.a.Dimmers().Zones["porch"]; d.By != journal.HomeAutomation {
-		t.Errorf("porch dimmer set by %+v", d.By)
+	if last, _ := f.a.Journal.Last(); last.What != journal.Dimmer || last.By != journal.HomeAutomation {
+		t.Errorf("porch dimmer recorded as %+v", last)
 	}
 }

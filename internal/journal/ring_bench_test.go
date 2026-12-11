@@ -13,7 +13,7 @@ import (
 // entries): the cost every change pays once the history has filled.
 func BenchmarkRecordFull(b *testing.B) {
 	t0 := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
-	j := New(nil, func() time.Time { return t0 }, time.Hour, nil)
+	j := New(func() time.Time { return t0 })
 	for range MaxEntries {
 		j.Record(Entry{By: API, What: PutOn, IDs: []string{"1"}, Text: "API put Solid on Porch"})
 	}

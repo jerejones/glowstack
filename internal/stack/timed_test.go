@@ -13,7 +13,7 @@ import (
 )
 
 // A timed look's end is the schedule's when the layer ends at the moment
-// the schedule set (slice E8): one event per source in the same frame, the
+// the schedule set: one event per source in the same frame, the
 // mark kept across a restart, and a lifetime someone changed since ending
 // as the timer's.
 func TestATimedLooksEndIsTheSchedules(t *testing.T) {

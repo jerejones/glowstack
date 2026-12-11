@@ -185,9 +185,7 @@ func (h Held) readSaved() (f *config.PresetsFile, old []byte, err error) {
 
 // writeSaved writes f, if the file is still old, and reloads, putting old
 // back if the reload fails: the old entry points' write of the library
-// (/api/v1, glowctl, the WLED devices). It marks the screens' undo items
-// on look id as a change by another hand (WatchLibrary), and the reload
-// marks every item on a look, as every reload does.
+// (/api/v1, glowctl, the WLED devices).
 func (h Held) writeSaved(by journal.By, id string, f *config.PresetsFile, old []byte, preserve ...string) (*ReloadResult, error) {
 	a := h.a
 	data, err := config.EncodePresetsFile(f)
@@ -197,7 +195,6 @@ func (h Held) writeSaved(by journal.By, id string, f *config.PresetsFile, old []
 	if err := h.Write(config.LibPresets, data); err != nil {
 		return nil, err
 	}
-	a.libraryChanged(SavedLooksChange{By: by, IDs: []string{id}})
 	res, err := h.reload(by, preserve)
 	if err == nil {
 		return res, nil
@@ -290,39 +287,6 @@ type LibraryChange struct {
 	// Also is other library sections written in the same write (the UI's
 	// originals).
 	Also map[string][]byte
-	// Commit, if set, is called once the change is made, published and
-	// the watch told, with the data gate still held, with the entry the
-	// write replaced (was) and the one it left (now), was read under the
-	// gate: the command builds its undo item from them and registers it
-	// there, so no change can come between the write and its item or its
-	// marks (the build's decisions 18 and 25). It must not fail.
-	Commit func(was, now SavedLook)
-}
-
-// SavedLooksChange is a change of library.yaml's presets the watch is told of:
-// a write, with the looks whose entry it changed, or a reload (Reload),
-// whatever it changed: a reload is a source, and nothing compares what it
-// read (the build's decision 18).
-type SavedLooksChange struct {
-	By     journal.By
-	IDs    []string
-	Reload bool
-}
-
-// WatchLibrary sets fn to be told of every change of library.yaml's presets,
-// with the data gate held, at the one point each passes, before anyone
-// else can change it: a web UI library command's write (its undo
-// included) once it is published, an old entry point's write (/api/v1,
-// glowctl, the WLED devices), and every reload. It is the equivalent of
-// stack.Stack.Watch, for undo's marks. fn must be quick.
-func (a *App) WatchLibrary(fn func(SavedLooksChange)) {
-	a.libraryWatch.Store(&fn)
-}
-
-func (a *App) libraryChanged(c SavedLooksChange) {
-	if fn := a.libraryWatch.Load(); fn != nil {
-		(*fn)(c)
-	}
 }
 
 // SetSavedLook makes one change to the library (LibraryChange): it is the
@@ -331,7 +295,7 @@ func (a *App) libraryChanged(c SavedLooksChange) {
 // by an older delete is shown again when a version is saved. The data
 // gate is held (h), by the command, from its first read to its last mark.
 //
-// It changes the library and nothing else (decision 17). Every look on the
+// It changes the library and nothing else. Every look on the
 // house and in a try-on owns the look it was given
 // (stack.Layer.Base), so what plays doesn't follow the library: no house
 // lock is taken, nothing is written to state.json, and the engine, the
@@ -341,14 +305,14 @@ func (a *App) libraryChanged(c SavedLooksChange) {
 // The library it changes is library.yaml's presets as Glowstack last read or
 // wrote it (the published config), never the disk read again: a hand edit
 // made since is not taken in, and the write refuses rather than write
-// over it (decision 16). First everything that can fail: the new version
+// over it. First everything that can fail: the new version
 // checked, the new library made (config.WithSaved). Then one write of
 // library.yaml, with Also (the deadline asked first, the new library
-// published in memory, the watch told and Commit called), all with the
+// published in memory), all with the
 // gate held.
 //
 // On success it returns told, which the caller runs once it has recorded
-// the change as made (decision F5a.11): it records the change in the
+// the change as made: it records the change in the
 // history, which tells the listeners; and note, what could not be done
 // once the saved file was in place ("" for nothing), for the reply.
 func (h Held) SetSavedLook(by journal.By, c LibraryChange) (told func(), note string, err error) {
@@ -365,11 +329,6 @@ func (h Held) SetSavedLook(by journal.By, c LibraryChange) (told func(), note st
 	}
 	v := a.Current()
 	f, err := v.Config.SavedFile()
-	if err != nil {
-		return nil, "", err
-	}
-	// What this replaces, read here, under the gate the write holds.
-	was, err := savedLookIn(v.Config, id)
 	if err != nil {
 		return nil, "", err
 	}
@@ -408,30 +367,15 @@ func (h Held) SetSavedLook(by journal.By, c LibraryChange) (told func(), note st
 	}
 	next := v.Config.WithSaved(saved, data)
 	warnings := a.checkPresets(Snapshot{Config: next, Layout: v.Layout, Mappings: v.Mappings, Palettes: v.Palettes, Engine: v.Engine})
-	a.saveStep("staged")
 	files := maps.Clone(c.Also)
 	if files == nil {
 		files = map[string][]byte{}
 	}
 	files[config.LibPresets] = data
 	publish := func() {
-		a.saveStep("renamed")
 		a.publish(func(s *Snapshot) { s.Config, s.presetWarnings = next, warnings })
 	}
-	commit := func() {
-		a.libraryChanged(SavedLooksChange{By: by, IDs: []string{id}})
-		if c.Commit != nil {
-			now := s
-			if now.Preset != nil {
-				p := *now.Preset
-				p.ID, p.Pos, p.Saved = id, config.Pos{}, false
-				now.Preset = &p
-			}
-			c.Commit(was, now)
-		}
-		a.saveStep("published")
-	}
-	if err := h.keep(files, c.Guard, publish, commit); err != nil {
+	if err := h.keep(files, c.Guard, publish); err != nil {
 		return nil, "", err
 	}
 	return func() {
@@ -439,13 +383,7 @@ func (h Held) SetSavedLook(by journal.By, c LibraryChange) (told func(), note st
 	}, "", nil
 }
 
-func (a *App) saveStep(step string) {
-	if hook := a.SaveStep.Load(); hook != nil {
-		(*hook)(step)
-	}
-}
-
-// Shown is l as /api/v1, glowctl and the WLED devices show it (decision 17): naming its saved look while the
+// Shown is l as /api/v1, glowctl and the WLED devices show it: naming its saved look while the
 // library's version of that look is the one the layer owns, and, once the
 // library has moved away from it, as the old program showed a look it
 // kept as it was: its pattern and settings written in, named as the

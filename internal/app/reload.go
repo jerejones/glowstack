@@ -49,7 +49,7 @@ func (a *App) Current() Snapshot { return *a.snap.Load() }
 // publish replaces the published snapshot with a copy changed by fn,
 // under stateMu. The data gate is held, so publications never race.
 func (a *App) publish(fn func(*Snapshot)) {
-	a.levels.lock()
+	a.levels.stateMu.Lock()
 	defer a.levels.stateMu.Unlock()
 	a.publishLocked(fn)
 }
@@ -64,25 +64,9 @@ func (a *App) publishLocked(fn func(*Snapshot)) {
 // publishHouse is publish with the house stack's lock held too, so a
 // change of the house lands wholly before or after it (App.Change).
 func (a *App) publishHouse(fn func(*Snapshot)) {
-	a.levels.lock()
+	a.levels.stateMu.Lock()
 	defer a.levels.stateMu.Unlock()
 	a.Stack.WithLock(func() { a.publishLocked(fn) })
-}
-
-// WhileConfig runs fn while cfg is the published config, with none
-// published until fn returns, and reports whether it ran: when another
-// was published since cfg was read (a library write, a reload), fn does
-// not run. It holds stateMu, which every publication takes: fn does
-// memory work only, and must not take stateMu (the dimmers) again.
-func (a *App) WhileConfig(cfg *config.Config, fn func(Snapshot)) bool {
-	a.levels.lock()
-	defer a.levels.stateMu.Unlock()
-	s := a.snap.Load()
-	if s.Config != cfg {
-		return false
-	}
-	fn(*s)
-	return true
 }
 
 // OnReloadHeld registers fn to run after each successful reload, with the
@@ -206,7 +190,7 @@ func (p *preparedReload) publish(h Held, by journal.By, preserve []string) *Relo
 	}
 	// The shows in effect, registered again (E9b): a show on the house
 	// plays its own copy, so this changes nothing that is on.
-	a.syncShows(by, p.cfg)
+	a.syncShows(p.cfg)
 	a.lib = p.cfg.Library
 	res := p.swap(by)
 	p.settle(h, by, old, res, p.follow(old.Config))
@@ -218,7 +202,7 @@ func (p *preparedReload) publish(h Held, by journal.By, preserve []string) *Relo
 // look it removed are dropped (gone). This is the reload's own work, for
 // the old entry points that reload (a hand edit and /api/v1/reload,
 // saving or deleting a look through /api/v1), which keep today's
-// behavior; the web UI's library commands don't reload (decision 17).
+// behavior; the web UI's library commands don't reload.
 type followed struct {
 	new  map[string]*stack.Base
 	gone map[string]bool
@@ -281,13 +265,13 @@ func canonical(params map[string]any) string {
 // It is published holding the house stack's lock, which a change to the
 // house holds from its first read to its commit (App.Change): a reload
 // lands wholly before or wholly after such a change, never between what
-// it read and what it commits (WP1 review 8, R12c). stateMu is taken
+// it read and what it commits. stateMu is taken
 // first, as App.Change takes the dimmers before the stack.
 func (p *preparedReload) swap(by journal.By) *ReloadResult {
 	a := p.a
 	n := len(p.lay.Pixels)
 	var res *ReloadResult
-	a.levels.lock()
+	a.levels.stateMu.Lock()
 	defer a.levels.stateMu.Unlock()
 	a.Stack.WithLock(func() {
 		res = &ReloadResult{Config: p.cfg, Pixels: n, PixelsWere: len(a.Current().Layout.Pixels)}
@@ -297,13 +281,6 @@ func (p *preparedReload) swap(by journal.By) *ReloadResult {
 			s.compositor, s.buf, s.frames = p.comp, p.buf, p.frames
 			s.Gen++
 		})
-		// Every reload is told to the places' watch, whatever it changed, at
-		// the publication, with the house's stack and the data held: a hand
-		// edit of library.yaml's places or of the config files is a change nobody
-		// compares (decision 18; WP12 review 8). The watch takes only the
-		// marks' lock.
-		a.placesChanged(PlacesChange{By: by, Reload: true})
-		a.libraryChanged(SavedLooksChange{By: by, Reload: true})
 	})
 	return res
 }

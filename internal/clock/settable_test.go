@@ -13,7 +13,7 @@ import (
 
 // A Settable reads the instant it was given and runs from there; Set moves
 // it, and an OnSet function hears of it. What it reads is bracketed by the
-// system's monotonic clock read before and after (FX5c review 2, B2): no
+// system's monotonic clock read before and after: no
 // allowance for how long the test takes. (Plant: Now not adding the time
 // since its reference fails "ran from its instant", once a Sleep separates them.)
 func TestSettableRunsFromItsInstantAndMoves(t *testing.T) {
@@ -46,15 +46,19 @@ func TestSettableRunsFromItsInstantAndMoves(t *testing.T) {
 	}
 }
 
-// B1 (FX5c review 2): a Stop waiting for the clock's lock while Set arms the
-// timer again under it. The timer's clock is never written by arming, so the
+// A Stop waiting for the clock's lock while Set arms the timer again under
+// it. The timer's clock is never written by arming, so the
 // race detector finds nothing (go test -race). The ordering is made, not
 // hoped for: the clock's lock is held until the Stop is seen waiting on it.
 // (Plant: arming writes the timer's clock, as before, and -race reports the
 // write in armLocked against the read in Stop.)
 func TestSettableStopWaitingWhileSetArmsAgain(t *testing.T) {
 	s := NewSettable(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	tm := s.AfterFunc(time.Hour, func() {}).(*settableTimer)
+	s.AfterFunc(time.Hour, func() {})
+	var tm *settableTimer
+	for st := range s.timers {
+		tm = st
+	}
 	s.mu.Lock()
 	done := make(chan struct{})
 	go func() {
@@ -100,7 +104,7 @@ func TestSettableTimersAreOnItsTime(t *testing.T) {
 	s.AfterFunc(time.Hour, func() { fired <- "an hour" })
 	held := s.AfterFunc(2*time.Hour, func() { fired <- "two hours" })
 	stopped := s.AfterFunc(90*time.Minute, func() { fired <- "stopped" })
-	if !stopped.Stop() {
+	if !stopped() {
 		t.Fatal("Stop before it fired said false")
 	}
 	s.Set(at.Add(61 * time.Minute))
@@ -119,10 +123,10 @@ func TestSettableTimersAreOnItsTime(t *testing.T) {
 		t.Fatalf("fired %q after a Set back", got)
 	case <-time.After(50 * time.Millisecond):
 	}
-	if !held.Stop() {
+	if !held() {
 		t.Fatal("the two-hour timer had fired")
 	}
-	if stopped.Stop() {
+	if stopped() {
 		t.Fatal("a stopped timer stopped again")
 	}
 }

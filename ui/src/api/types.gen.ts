@@ -200,11 +200,8 @@ export interface State {
   pass?: PassState;
   photo?: PhotoState;
   done?: Done;
-  undo?: string;
   stopped?: Stopped;
-  undo_step?: number;
   rev: number;
-  screens?: ScreenOn[];
   writing?: boolean;
 }
 
@@ -648,15 +645,8 @@ export interface Stopped {
   at: string;
   by: string;
   saved: number;
-  made: number;
-  undone: number;
   lease?: boolean;
   walk?: boolean;
-}
-
-export interface ScreenOn {
-  screen: string;
-  label: string;
 }
 
 export interface Start {

@@ -20,6 +20,10 @@ import (
 // ScheduleGrace is how late a start may be put on: within its minute.
 const ScheduleGrace = time.Minute
 
+// runMemory is how far back the runner looks for runs, and how long it
+// remembers what a run came to.
+const runMemory = 7 * 24 * time.Hour
+
 // scheduleWake is the longest the runner sleeps, so a clock set forward
 // or back is noticed within it.
 const scheduleWake = 30 * time.Second
@@ -37,8 +41,6 @@ type ScheduleHooks struct {
 	Fire func(e schedule.Entry, r schedule.Run) (id, code, text string)
 	// Mark tells the screens a run's status may have moved.
 	Mark func()
-	// Timers are the clock's timers the runner sleeps on.
-	Timers clock.Timers
 }
 
 // Scheduler is the schedule's runner: it ticks through time on the app's
@@ -147,7 +149,7 @@ func RunSchedule(ctx context.Context, a *App) error {
 		now := a.Clock.Now()
 		s.Tick(now)
 		d := max(min(scheduleWake, s.nextStart(now).Sub(now)), 10*time.Millisecond)
-		t := s.hooks.Timers.AfterFunc(d, func() {
+		stop := afterFunc(a.Clock, d, func() {
 			select {
 			case wake <- struct{}{}:
 			default:
@@ -155,11 +157,27 @@ func RunSchedule(ctx context.Context, a *App) error {
 		})
 		select {
 		case <-ctx.Done():
-			t.Stop()
+			stop()
 			return nil
 		case <-wake:
 		}
 	}
+}
+
+// timedSource is a clock that keeps its own timers.
+type timedSource interface {
+	AfterFunc(time.Duration, func()) func() bool
+}
+
+var _ timedSource = (*clock.Settable)(nil)
+
+// afterFunc runs f once d has passed on c: on c's own time when it keeps
+// timers (a Settable, which a Set moves), else the system's.
+func afterFunc(c clock.Source, d time.Duration, f func()) (stop func() bool) {
+	if t, ok := c.(timedSource); ok {
+		return t.AfterFunc(d, f)
+	}
+	return time.AfterFunc(d, f).Stop
 }
 
 // nextStart is the earliest start after now of any timed look that is on.
@@ -204,7 +222,7 @@ func (s *Scheduler) Tick(now time.Time) {
 		// Runs further back than the history keeps are not looked for: a
 		// clock that jumps a month is a month of nothing.
 		from := since
-		if oldest := now.Add(-journal.MaxAge); from.Before(oldest) {
+		if oldest := now.Add(-runMemory); from.Before(oldest) {
 			from = oldest
 		}
 		for _, e := range doc.Entries {
@@ -237,7 +255,7 @@ func (s *Scheduler) Tick(now time.Time) {
 	}
 	// What a week-old run came to is let go, and the looks no longer on.
 	for _, m := range []map[string]runNote{s.fired, s.missed} {
-		maps.DeleteFunc(m, func(_ string, n runNote) bool { return n.start.Before(now.Add(-journal.MaxAge)) })
+		maps.DeleteFunc(m, func(_ string, n runNote) bool { return n.start.Before(now.Add(-runMemory)) })
 	}
 	looks := slices.Collect(maps.Keys(s.timedLooks))
 	s.mu.Unlock()

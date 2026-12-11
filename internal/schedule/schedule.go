@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package schedule is looks that start themselves (slice E8): timed looks,
+// Package schedule is looks that start themselves: timed looks,
 // each a look on a place from a start (a time of day, or sunset with an
 // offset) to an end (a time of day, or a length), on some days of the
 // week, kept in the data folder's library.yaml's schedule with where the house is.
@@ -14,7 +14,7 @@
 // internal/app (schedule.go), attached by internal/httpapi; it reads the
 // time from the app's clock, which a test drives.
 //
-// The rules (decisions E8.1 to E8.4 in docs/architecture.md):
+// The rules:
 //
 //   - Days are the days of the week the start falls on.
 //   - A time of day is wall time in the site's zone. A time in the hour a
@@ -77,7 +77,7 @@ type Doc struct {
 	// OrderMark is the largest serial ever given, as an order key or in a
 	// generated id ("t12"), so a removed timed look's key and id are never
 	// given to another while an undo may bring it back (as a look's order
-	// key, the build's decision 18, addendum).
+	// key).
 	OrderMark int64 `json:"order_mark,omitempty"`
 }
 
@@ -243,7 +243,7 @@ func (e Entry) Check() []string {
 }
 
 // Rev is the entry's version: a hash of all of it, so a command can name
-// the version a screen showed (the build's decision 19).
+// the version a screen showed.
 func (e Entry) Rev() string {
 	b, _ := json.Marshal(e)
 	sum := sha256.Sum256(b)

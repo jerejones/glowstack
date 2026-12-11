@@ -23,7 +23,7 @@ func (o Op) Skip() (State, error) {
 			return m.passSkip(o)
 		}
 		t := *m.target
-		if t.Kind != KindAnchor && t.Kind != KindGap && !(t.Kind == KindEnd && !o.c.legacy) {
+		if t.Kind != KindAnchor && t.Kind != KindGap && !(t.Kind == KindEnd && !o.c.wide) {
 			return refused("cannot_skip", "%s isn't a step of the walk", m.targetName(t))
 		}
 		if err := o.check(); err != nil {
@@ -34,7 +34,7 @@ func (o Op) Skip() (State, error) {
 		case KindAnchor:
 			text = fmt.Sprintf("%s of %s skipped", m.cornerName(t.Run, t.Node), m.stripName(t.Run))
 		case KindEnd:
-			// "No change" (or "Keep 1,061") on a strip's end (WP17): nothing
+			// "No change" (or "Keep 1,061") on a strip's end: nothing
 			// is saved, and the session goes back where the end was opened
 			// from (the corner, or progress).
 			text = m.stripName(t.Run) + "'s end is as it was"
@@ -46,7 +46,7 @@ func (o Op) Skip() (State, error) {
 		}
 		m.sessionStep(o, text)
 		if m.origin == "strip" && t.Kind == KindAnchor {
-			// Along a strip from progress by strip (FX3b, WS5): its next corner not measured, after this one.
+			// Along a strip from progress by strip: its next corner not measured, after this one.
 			m.advance(t, false)
 			return nil
 		}

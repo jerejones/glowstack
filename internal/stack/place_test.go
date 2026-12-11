@@ -77,7 +77,7 @@ func TestEditAddsAPlaceKeepingSeedStartAndOrder(t *testing.T) {
 	above, _ := s.Push(journal.API, Layer{Target: "shed", Effect: "solid"})
 	c.Advance(time.Minute)
 
-	phone := journal.Screen("s1", "Phone")
+	phone := journal.By{Kind: journal.KindAPI, Label: "Phone"}
 	got, err := s.Edit(phone, comet.ID, func(l *Layer) { l.AddArea("yard") })
 	if err != nil {
 		t.Fatal(err)
@@ -131,17 +131,12 @@ func TestTakingOffEveryPlaceTakesTheLookOff(t *testing.T) {
 		t.Errorf("still on: %s", liveIDs(s))
 	}
 	last := (*evs)[len(*evs)-1]
-	if last.What != journal.TakeOff || last.By != journal.CLI || len(last.Off) != 1 || last.Off[0].ID != l.ID ||
-		last.Places[0] != (Place{Over: "1", Index: 1}) {
+	if last.What != journal.TakeOff || last.By != journal.CLI || len(last.Off) != 1 || last.Off[0].ID != l.ID {
 		t.Errorf("event %+v", last)
-	}
-	// It can be put back as it was, set and all.
-	back, err := s.PutBack(journal.API, last.Off[0], last.Places[0])
-	if err != nil || !samePlace(back, last.Off[0]) || liveIDs(s) != "3,2,1" {
-		t.Errorf("put back %+v %v, order %s", back, err, liveIDs(s))
 	}
 
 	// A place with no area at all is empty too.
+	l, _ = s.Push(journal.API, Layer{Target: "porch", Effect: "solid"})
 	if _, err := s.Edit(journal.API, l.ID, func(l *Layer) { l.SetPlace(nil, nil) }); !errors.Is(err, ErrTakenOff) {
 		t.Errorf("no area: %v", err)
 	}
@@ -241,7 +236,7 @@ func TestSetsArePersistedAndReinstated(t *testing.T) {
 	// change, and putting it back is stamped.
 	snap := s.Snapshot()
 	c.Advance(time.Second)
-	phone := journal.Screen("s1", "Phone")
+	phone := journal.By{Kind: journal.KindAPI, Label: "Phone"}
 	s.Edit(phone, two.ID, func(l *Layer) { l.TakeOffArea("yard") })
 	s.Reinstate(journal.API, snap)
 	got, _ := s.Get(two.ID)

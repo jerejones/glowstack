@@ -36,9 +36,6 @@ type stateDoc struct {
 type dimmersDoc struct {
 	Master float64            `json:"master"`
 	Zones  map[string]float64 `json:"zones,omitempty"`
-	// SetBy is who set each dimmer and when, by zone id; "" is the whole
-	// house.
-	SetBy map[string]Setter `json:"set_by,omitempty"`
 }
 
 // loadState restores state.json: the layers unless the boot is dark, and
@@ -48,7 +45,7 @@ func (a *App) loadState() error {
 	lv := &a.levels
 	// Version 1 makes the first frame compute the gains.
 	lv.master, lv.zones, lv.version = 1, map[string]float64{}, 1
-	lv.setters, lv.lit = map[string]Setter{}, map[string]float64{}
+	lv.lit = map[string]float64{}
 	data, err := a.Store.Read(StateFile)
 	if storage.IsNotExist(err) {
 		return nil
@@ -76,18 +73,6 @@ func (a *App) loadState() error {
 				lv.zones[z] = v
 			}
 		}
-		// Who set a dimmer is kept only while it is still at what they set.
-		for z, s := range d.SetBy {
-			level, ok := lv.zones[z]
-			if z == "" {
-				level, ok = lv.master, true
-			} else if !ok {
-				level = 1
-			}
-			if (z == "" || hasZone(a.Current().Config, z)) && s.Level == level {
-				lv.setters[z] = s
-			}
-		}
 	}
 	for z, v := range doc.LastLit {
 		if validLevel(v) == nil && v > 0 && (z == "" || hasZone(a.Current().Config, z)) {
@@ -106,10 +91,10 @@ func (a *App) writeState(st *stack.Stack) error {
 	// then the stack's), so a house change never lands between them; the
 	// encoding and the write are done after.
 	lv := &a.levels
-	lv.lock()
+	lv.stateMu.Lock()
 	layers := st.Snapshot()
 	doc := stateDoc{
-		Dimmers: &dimmersDoc{Master: lv.master, Zones: maps.Clone(lv.zones), SetBy: maps.Clone(lv.setters)},
+		Dimmers: &dimmersDoc{Master: lv.master, Zones: maps.Clone(lv.zones)},
 		LastLit: maps.Clone(lv.lit),
 		WLED:    lv.wled,
 	}
@@ -125,7 +110,7 @@ func (a *App) writeState(st *stack.Stack) error {
 // WLEDState is the WLED devices' state as state.json last had it (nil for
 // none): package wled's to read.
 func (a *App) WLEDState() json.RawMessage {
-	a.levels.lock()
+	a.levels.stateMu.Lock()
 	defer a.levels.stateMu.Unlock()
 	return a.levels.wled
 }
@@ -133,7 +118,7 @@ func (a *App) WLEDState() json.RawMessage {
 // SetWLEDState replaces the WLED devices' state, to be saved with the
 // rest of state.json.
 func (a *App) SetWLEDState(data json.RawMessage) {
-	a.levels.lock()
+	a.levels.stateMu.Lock()
 	a.levels.wled = data
 	a.levels.stateMu.Unlock()
 	a.saver.Trigger()

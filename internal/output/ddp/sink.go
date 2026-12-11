@@ -38,9 +38,9 @@ type Target struct {
 type Options struct {
 	PacketGap    time.Duration // < 0 for none
 	WriteTimeout time.Duration
-	// Clock times each controller's MaxFPS gap between frames: its Now
-	// and its timers. The system's when nil; a test's manual clock lets
-	// it check the gap without waiting.
+	// Clock is read for each send's time (the MaxFPS gap and Stats.Late).
+	// The system's when nil; a test's manual clock decides how long a
+	// send took.
 	Clock clock.Source
 	// Dial opens a controller's connection; net.Dial when nil. A test
 	// gives a connection whose writes it decides.
@@ -59,10 +59,9 @@ type Stats struct {
 	// Late are sends that took longer than this controller's frame period:
 	// the gap its MaxFPS asks between frames, or, with no cap, the time
 	// between the two frames it was last given. The controller was fed
-	// slower than it can take frames (FX3a, WS2). A frame that merely
-	// arrives while another is going out is not late: it is the next one,
-	// sent at the controller's own rate, as on any healthy system (WP16
-	// counted those, a tenth to two fifths of every frame sent).
+	// slower than it can take frames. A frame that merely arrives while
+	// another is going out is not late: it is the next one, sent at the
+	// controller's own rate, as on any healthy system.
 	Late      uint64
 	LastError string
 	ErrorAt   time.Time
@@ -99,7 +98,7 @@ type Sink struct {
 	// and only a later frame reaches the controller.
 	// It is called once the frame's send is also counted (Stats.Late
 	// included), so a test that moves the sender's clock there knows the
-	// send's time is read (FX3a review 1, M1).
+	// send's time is read.
 	Sent atomic.Pointer[func(id string, ok bool)]
 }
 
@@ -118,7 +117,7 @@ func New(targets []Target, opts Options) *Sink {
 	s := &Sink{workers: map[string]*worker{}, stop: make(chan struct{})}
 	for _, t := range targets {
 		w := &worker{t: t, opts: opts, wake: make(chan struct{}, 1), stop: s.stop,
-			now: c.Now, timers: clock.TimersOf(c), taking: &s.Taking, sending: &s.Sending, sent: &s.Sent}
+			now: c.Now, taking: &s.Taking, sending: &s.Sending, sent: &s.Sent}
 		w.stats.ID, w.stats.Addr = t.ID, t.Addr
 		if t.MaxFPS > 0 {
 			w.minGap = time.Duration(float64(time.Second) / t.MaxFPS)
@@ -195,9 +194,8 @@ type worker struct {
 	minGap time.Duration
 	wake   chan struct{}
 	stop   chan struct{}
-	// now and timers are Options.Clock's, for the MaxFPS gap.
+	// now is Options.Clock's, for the MaxFPS gap.
 	now     func() time.Time
-	timers  clock.Timers
 	taking  *atomic.Pointer[func(id string)]
 	sending *atomic.Pointer[func(id string)]
 	sent    *atomic.Pointer[func(id string, ok bool)]
@@ -229,13 +227,12 @@ func (w *worker) run() {
 		}
 		if w.minGap > 0 {
 			if d := w.minGap - w.now().Sub(last); d > 0 {
-				gap := make(chan struct{})
-				t := w.timers.AfterFunc(d, func() { close(gap) })
+				t := time.NewTimer(d)
 				select {
 				case <-w.stop:
 					t.Stop()
 					return
-				case <-gap:
+				case <-t.C:
 				}
 			}
 		}
@@ -267,7 +264,7 @@ func (w *worker) run() {
 			w.stats.Late++
 		}
 		w.mu.Unlock()
-		// After the count (FX3a review 1, M1): a test held here has the send's time read.
+		// After the count: a test held here has the send's time read.
 		if f := w.sent.Load(); f != nil {
 			(*f)(w.t.ID, ok)
 		}

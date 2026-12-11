@@ -11,7 +11,7 @@ import (
 	"github.com/jerejones/glowstack/internal/layout"
 )
 
-// Bound is one side of where a cursor may go, and why (decision E6.4).
+// Bound is one side of where a cursor may go, and why.
 // A screen gives the reason before the press, not a refusal after it.
 type Bound struct {
 	Light int `json:"light"` // the last light the cursor may reach, from 1

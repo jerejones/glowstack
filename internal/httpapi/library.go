@@ -206,7 +206,7 @@ func putTravel(api *API, h app.Held, by journal.By, id string, body []byte) (fun
 		}
 		t.Names[id] = name
 	}
-	_, told, err := h.SetTravels(app.TravelsWrite{Travels: t, By: by, Text: "saved travel " + id, IDs: []string{id}, Things: []string{id}, Words: "saved"})
+	_, told, err := h.SetTravels(app.TravelsWrite{Travels: t, By: by, Text: "saved travel " + id, IDs: []string{id}})
 	return told, err
 }
 
@@ -222,7 +222,7 @@ func deleteTravel(api *API, h app.Held, by journal.By, id string) (func(), error
 		t.Deleted = append(t.Deleted, id)
 		delete(t.Names, id)
 	}
-	_, told, err := h.SetTravels(app.TravelsWrite{Travels: t, By: by, Text: "deleted travel " + id, IDs: []string{id}, Things: []string{id}, Words: "deleted"})
+	_, told, err := h.SetTravels(app.TravelsWrite{Travels: t, By: by, Text: "deleted travel " + id, IDs: []string{id}})
 	return told, err
 }
 
@@ -267,7 +267,7 @@ func putZone(api *API, h app.Held, by journal.By, id string, body []byte) (func(
 			p.Names = map[string]string{}
 		}
 		p.Names[id] = z.Name
-		_, told, err := h.SetPlaces(app.PlacesWrite{Places: p, By: by, Text: "renamed " + id, IDs: []string{id}, Things: []string{id}, Words: "renamed"})
+		_, told, err := h.SetPlaces(app.PlacesWrite{Places: p, By: by, Text: "renamed " + id, IDs: []string{id}})
 		return told, err
 	}
 	if len(z.Zones) == 0 {
@@ -285,7 +285,7 @@ func putZone(api *API, h app.Held, by journal.By, id string, body []byte) (func(
 		}
 		p.Names[id] = z.Name
 	}
-	_, told, err := h.SetPlaces(app.PlacesWrite{Places: p, By: by, Text: "saved zone " + id, IDs: []string{id}, Things: []string{id}, Words: "saved"})
+	_, told, err := h.SetPlaces(app.PlacesWrite{Places: p, By: by, Text: "saved zone " + id, IDs: []string{id}})
 	return told, err
 }
 
@@ -299,7 +299,7 @@ func deleteZone(api *API, h app.Held, by journal.By, id string) (func(), error) 
 		p.Groups = slices.Delete(p.Groups, i, i+1)
 	}
 	delete(p.Names, id)
-	_, told, err := h.SetPlaces(app.PlacesWrite{Places: p, By: by, Text: "deleted zone " + id, IDs: []string{id}, Things: []string{id}, Words: "deleted"})
+	_, told, err := h.SetPlaces(app.PlacesWrite{Places: p, By: by, Text: "deleted zone " + id, IDs: []string{id}})
 	return told, err
 }
 
@@ -331,7 +331,7 @@ func putAlso(api *API, h app.Held, by journal.By, id string, body []byte) (func(
 		}
 		p.Also[id] = also
 	}
-	_, told, err := h.SetPlaces(app.PlacesWrite{Places: p, By: by, Text: "named " + id, IDs: []string{id}, Things: []string{id}, Words: "named"})
+	_, told, err := h.SetPlaces(app.PlacesWrite{Places: p, By: by, Text: "named " + id, IDs: []string{id}})
 	return told, err
 }
 
@@ -344,7 +344,7 @@ func putOrder(api *API, h app.Held, by journal.By, kind string, body []byte) (fu
 	if kind == "travels" {
 		t := cfg.Travels.Clone()
 		t.Order = ids
-		_, told, err := h.SetTravels(app.TravelsWrite{Travels: t, By: by, Text: "reordered travels", IDs: ids, Things: ids, Words: "moved"})
+		_, told, err := h.SetTravels(app.TravelsWrite{Travels: t, By: by, Text: "reordered travels", IDs: ids})
 		return told, err
 	}
 	p := cfg.Places.Clone()
@@ -358,7 +358,7 @@ func putOrder(api *API, h app.Held, by journal.By, kind string, body []byte) (fu
 	default:
 		return nil, errorf(http.StatusNotFound, "no order %q: zones, places, groups or travels", kind)
 	}
-	_, told, err := h.SetPlaces(app.PlacesWrite{Places: p, By: by, Text: "reordered " + kind, IDs: ids, Things: ids, Words: "moved"})
+	_, told, err := h.SetPlaces(app.PlacesWrite{Places: p, By: by, Text: "reordered " + kind, IDs: ids})
 	return told, err
 }
 
@@ -455,7 +455,7 @@ func (api *API) keepSchedule(h app.Held, by journal.By, d schedule.Doc, id, text
 	if _, err := schedule.Decode(data); err != nil {
 		return nil, errorf(http.StatusBadRequest, "%v", err)
 	}
-	if err := h.Keep(schedule.File, data, nil, nil, nil); err != nil {
+	if err := h.Keep(schedule.File, data, nil, nil); err != nil {
 		return nil, err
 	}
 	return func() {
@@ -522,6 +522,6 @@ func putController(api *API, h app.Held, by journal.By, id string, body []byte) 
 	if len(p.ExpectedOff) == 0 {
 		p.ExpectedOff = nil
 	}
-	_, told, err := h.SetPlaces(app.PlacesWrite{Places: p, By: by, Text: words + " " + id, IDs: []string{id}, Things: []string{id}, Words: words})
+	_, told, err := h.SetPlaces(app.PlacesWrite{Places: p, By: by, Text: words + " " + id, IDs: []string{id}})
 	return told, err
 }

@@ -105,18 +105,11 @@ type App struct {
 	// Restored lists warnings from restoring state.json.
 	Restored []string
 	// Journal is who changed what: the house stack, the dimmers and the
-	// library, kept in history.json.
+	// library, kept in memory.
 	Journal *journal.Journal
 	// Schedule is the timed looks' runner (schedule.go), run by the
 	// RunSchedule service once a screen attaches it.
 	Schedule *Scheduler
-	// SaveStep, when set (tests), is told each step of SetSavedLook as it
-	// is passed: "staged" (everything is ready; nothing has changed),
-	// "renamed" (the saved file is in place), "published" (the new library
-	// is in use). A test stops Glowstack there by copying its data folder.
-	// It runs with the library's lock held: it must not call back into
-	// the app's library.
-	SaveStep atomic.Pointer[func(step string)]
 
 	opts   Options
 	snap   atomic.Pointer[Snapshot]
@@ -131,13 +124,7 @@ type App struct {
 	// dataMu is the data gate (LockData, library.go).
 	dataMu sync.Mutex
 	// lib is library.yaml's sections as last read or written, under dataMu.
-	lib        map[string][]byte
-	showsWatch atomic.Pointer[func(ShowsChange)]
-	// presetsContended is told when a caller waits for dataMu (OnContended).
-	presetsContended atomic.Pointer[func()]
-	// held, when set (tests and benchmarks), is told how long each
-	// Change held the house's locks (OnHeld).
-	held atomic.Pointer[func(time.Duration)]
+	lib map[string][]byte
 
 	levels levels
 	// undo is the house's undo and redo steps, under levels.stateMu, and
@@ -156,12 +143,6 @@ type App struct {
 	onClose   listeners[func()]
 	// onReloadHeld are told of a reload with the data gate held.
 	onReloadHeld listeners[func(Held)]
-	// libraryWatch is told of each change of library.yaml's presets with the
-	// data gate held (WatchLibrary).
-	libraryWatch atomic.Pointer[func(SavedLooksChange)]
-	// placesWatch is told of each change of the places overlay with the
-	// data lock held (WatchPlaces).
-	placesWatch atomic.Pointer[func(PlacesChange)]
 }
 
 // New loads the config and data folders, solves the layout and mappings,
@@ -212,7 +193,7 @@ func New(opts Options) (*App, error) {
 	}
 	// The shows made or changed in the app (E9b): one that can't be played
 	// is left out with a warning; the config's own still load as they are.
-	a.syncShows(journal.Start, snap.Config)
+	a.syncShows(snap.Config)
 	snap.Engine = engine.New(snap.Config, snap.Layout, snap.Mappings, a.Effects, snap.Palettes)
 	snap.Engine.Catalog = a.catalog
 	snap.Engine.OnError = func(id string, err error) { a.Log.Error("layer can't be rendered", "layer", id, "err", err) }
@@ -225,7 +206,7 @@ func New(opts Options) (*App, error) {
 	// Validate through Current so a reload's new engine takes over.
 	validate := func(l *stack.Layer) error { return a.Current().Engine.Check(l) }
 	a.Stack.Validate = validate
-	// A layer given a saved look owns it from then on (decision 17).
+	// A layer given a saved look owns it from then on.
 	a.Stack.Fill = a.FillBase
 	// A layer that plays a show owns its copy of it (E9b).
 	a.Stack.Pin = a.PinShow
@@ -374,7 +355,7 @@ func (a *App) Close() error {
 	for _, fn := range a.onClose.take() {
 		fn()
 	}
-	return errors.Join(a.saver.Close(), a.Journal.Close(), a.sink.Close())
+	return errors.Join(a.saver.Close(), a.sink.Close())
 }
 
 // Summary writes a human-readable description of the installation.

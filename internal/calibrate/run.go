@@ -8,6 +8,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
 )
 
@@ -19,16 +20,14 @@ func (m *Manager) Run(ctx context.Context) error {
 		return nil
 	}
 	defer m.running.Store(false)
-	m.mu.Lock()
-	t := m.timers.Every(500 * time.Millisecond)
-	m.mu.Unlock()
+	t := time.NewTicker(500 * time.Millisecond)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			m.End()
+			m.As(Call{By: journal.API}).End()
 			return nil
-		case <-t.C():
+		case <-t.C:
 			if err := m.Keep(); err != nil {
 				m.app.Log.Warn("calibration", "err", err)
 			}
@@ -44,6 +43,6 @@ func Register(r *render.Registry) error { return r.Register(Effect()) }
 // the band view), and a confirm stays on its target unless asked to move
 // on. Screens use As.
 func (m *Manager) Wide(c Call) Op {
-	c.legacy = true
+	c.wide = true
 	return m.As(c)
 }

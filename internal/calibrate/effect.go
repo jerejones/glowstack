@@ -37,8 +37,8 @@ var (
 	colBlockA = mustColor("#ff6000")
 	colBlockB = mustColor("#0050ff")
 	// colOff is no light at all: transparent, so what the house's looks
-	// give shows through. A calibration lights only its own target
-	// (decision E6.11); past the target it draws nothing.
+	// give shows through. A calibration lights only its own target;
+	// past the target it draws nothing.
 	colOff = color.Color{}
 )
 
@@ -53,7 +53,7 @@ func mustColor(s string) color.Color {
 // Effect is the calibration pattern. It works in controller indices, not
 // mapping coordinates: calibration is about which physical pixel is which,
 // so it's the one effect that reads pixel ids (Context.Pixels) directly.
-// A session's layers of it are outside the dimmers (decision E6.1).
+// A session's layers of it are outside the dimmers.
 //
 // Parameters (all controller indices on one controller, whose first global
 // id is `base`):

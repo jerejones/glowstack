@@ -239,9 +239,7 @@ func TestLibraryChangeOfSpeedKeepsThePlace(t *testing.T) {
 }
 
 // TestSpeedChangeAcrossFades: a change of speed while a look fades in
-// keeps it in place; taking it off fades it out from where it is; putting
-// it back (undo of a take-off) brings it back where a twin that never went
-// off is.
+// keeps it in place; taking it off fades it out from where it is.
 func TestSpeedChangeAcrossFades(t *testing.T) {
 	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
@@ -264,8 +262,6 @@ func TestSpeedChangeAcrossFades(t *testing.T) {
 		t.Fatalf("the change during the fade in moved pixel %d by %g", i, d)
 	}
 	c.Advance(5 * time.Second)
-	was, _ := a.Stack.Get("1")
-	place, _ := a.Stack.PlaceOf("1")
 	before = a.frame(t, c.Now())
 	if err := a.Stack.Remove(journal.API, "1"); err != nil {
 		t.Fatal(err)
@@ -276,17 +272,6 @@ func TestSpeedChangeAcrossFades(t *testing.T) {
 	c.Advance(time.Second) // fading out, at the new speed from where it was
 	if d, _ := farthest(a.frame(t, c.Now()), twin.frame(t, c.Now())); d < 0.01 {
 		t.Fatal("the look fading out is still at full strength: the test shows nothing")
-	}
-	was.Params = maps.Clone(was.Params)
-	was.Params["fade_in"] = "0s"
-	if _, err := a.Stack.PutBack(journal.API, was, place); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := twin.Stack.Edit(journal.API, "1", func(x *stack.Layer) { setParam(x, "fade_in", "0s") }); err != nil {
-		t.Fatal(err)
-	}
-	if d, i := farthest(a.frame(t, c.Now()), twin.frame(t, c.Now())); d > tolerance {
-		t.Fatalf("put back, pixel %d is %g from where it would have been", i, d)
 	}
 }
 
@@ -660,7 +645,7 @@ func TestLaterLapsDrawTheLookAsItIs(t *testing.T) {
 	}
 }
 
-// TestSlowSwings: the drags of E2b review 2's M1, each a swing through
+// TestSlowSwings: drags, each a swing through
 // zero both ways and back past zero: swings of 3, 6 and 12 s at 30, 60 and
 // 120 changes a second, on chases with tails of 2, 4 and 8 m and on
 // comet-chase. Every change leaves the frame as it was, and what the layer
@@ -726,7 +711,7 @@ func TestSlowSwings(t *testing.T) {
 
 // TestLongLivedFireworks: a firework whose shells live longer than any
 // fixed window (12, 20 and 30 s) keeps every shell's size at each change
-// of a drag that outlasts a shell (E2b review 2, S1): the anchor's track
+// of a drag that outlasts a shell: the anchor's track
 // reaches as far back as the burst's own life. The drag lasts the life
 // and two seconds, at 2 and 20 changes a second, so the drag outlasts a
 // shell: before it ends, shells in flight went off a whole life ago with
@@ -776,7 +761,7 @@ func TestLongLivedFireworks(t *testing.T) {
 
 // TestFrameStampedBeforeAChange: the frame loop stamps a frame's time and
 // then reads the stack, so a change can land in a frame stamped a little
-// before it (E2b review 3, S1). Such a frame, stamped 5 ms or 30 ms before
+// before it. Such a frame, stamped 5 ms or 30 ms before
 // a change it draws, differs from the same frame drawn before the change
 // only by the change of speed times that time: for a chase half way
 // through a turn and for a firework after a slowing.

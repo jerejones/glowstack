@@ -21,8 +21,7 @@ import (
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
-// Shows made, changed and kept in the app (slice E9b; decision E9b.1 in
-// docs/architecture.md).
+// Shows made, changed and kept in the app.
 //
 // A show is an effect. The shows in effect are presets.yaml's, each in the
 // app's version where it was changed here, then the shows made here
@@ -31,8 +30,8 @@ import (
 // show is saved, without a restart: the registry is changed in place,
 // with the house left alone.
 //
-// What plays never follows the library (the build's decision 17, for
-// shows): every layer that plays a show owns a copy of it and of every
+// What plays never follows the library (for shows as for
+// looks): every layer that plays a show owns a copy of it and of every
 // show it contains (stack.Layer.Show), given when it is put on or given
 // another look or pattern, saved beside it in state.json. The engine plays
 // the registered show while its version is the copy's, and one built from
@@ -92,36 +91,6 @@ func showsByID(shows []config.Show) map[string]config.Show {
 		m[s.ID] = s
 	}
 	return m
-}
-
-// ShowsChange is a change of the shows in effect the watch is told of: a
-// command's write of library.yaml's shows, with the shows whose version it
-// changed; or a reload (Reload), whatever it changed: a reload is a
-// source, and nothing compares what it read (the build's decision 18;
-// WP19 review 1, R2).
-type ShowsChange struct {
-	By     journal.By
-	IDs    []string
-	Reload bool
-}
-
-// WatchShows sets fn to be told of every change of the shows in effect,
-// with the shows' lock held, at the one point each passes, before anyone
-// else can change them: a write of library.yaml's shows, at its rename, and
-// every reload, whatever it changed. It is the equivalent of
-// stack.Stack.Watch, for undo's marks (the build's decision 18). fn must
-// be quick.
-func (a *App) WatchShows(fn func(ShowsChange)) {
-	a.showsWatch.Store(&fn)
-}
-
-func (a *App) showsChanged(c ShowsChange) {
-	if len(c.IDs) == 0 && !c.Reload {
-		return
-	}
-	if fn := a.showsWatch.Load(); fn != nil {
-		(*fn)(c)
-	}
 }
 
 // showDefs builds the shows in effect as cfg has them, without
@@ -185,12 +154,10 @@ func (a *App) registerShows(defs map[string]*render.Def, order []string) (change
 }
 
 // syncShows registers the shows in effect as cfg has them, at a reload:
-// one that doesn't build is left out, with a warning. It tells the watch
-// of every show whose version changed. reloadMu is held.
-func (a *App) syncShows(by journal.By, cfg *config.Config) {
+// one that doesn't build is left out, with a warning. reloadMu is held.
+func (a *App) syncShows(cfg *config.Config) {
 	defs, order, errs := a.showDefs(cfg)
-	changed, problems := a.registerShows(defs, order)
-	a.showsChanged(ShowsChange{By: by, IDs: changed, Reload: true})
+	_, problems := a.registerShows(defs, order)
 	// Said with no lock held but the gate.
 	for _, e := range errs {
 		a.Log.Warn("a show can't be played, so it is left out", "err", e)
@@ -277,7 +244,7 @@ type ShowEdit struct {
 	// Create makes a new show and never replaces one: under the write's
 	// lock, ID is taken as it is if no show, pattern or look has it, and
 	// otherwise the first free of ID-2, ID-3, … (a bounded search). The
-	// id written is in the entries handed to Commit (SavedShowEntry.ID).
+	// id written is in the entries returned (SavedShowEntry.ID).
 	// Without it, the change is to show ID, whatever is there.
 	Create   bool
 	Exact    bool
@@ -308,15 +275,6 @@ type ShowChange struct {
 	// judged where every change of the shows passes, so none can come
 	// between the judgment and the write. A refusal makes nothing.
 	Check func(cur *config.Config) error
-	// Commit, if set, is called once the change is made and the watch
-	// told, with the shows' locks still held, with the entries the write
-	// replaced (was) and the ones it left (now), one for each edit in
-	// order (the inline one first), all read under those locks: the
-	// command builds its undo item from them, and registers it there, at
-	// the marking point, so no change can come between the write and its
-	// item or its marks (the build's decision 18; WP19 reviews 1 and 2).
-	// It must not fail.
-	Commit func(was, now []SavedShowEntry)
 }
 
 // edits are c's edits, the inline one first.
@@ -333,11 +291,11 @@ func (c ShowChange) edits() []ShowEdit {
 // above). First everything that reads, waits or can fail: the shows in
 // effect after the change built and checked (a show that contains another
 // keeps building, a show can't go inside itself, its areas exist), the
-// file encoded. Then one Keep of library.yaml's shows (library.go; decision 16),
+// file encoded. Then one Keep of library.yaml's shows,
 // whose last steps are Guard, the comparison with the file as Glowstack
 // read it, and the rename. Then, with nothing left that can fail, the
-// registry and the published config are changed, the watch told and
-// Commit called, under the shows' lock. The data gate is held (h) by the
+// registry and the published config are changed, under the shows'
+// lock. The data gate is held (h) by the
 // command throughout.
 //
 // On success it returns told, which the caller runs once it has recorded
@@ -361,8 +319,7 @@ func (h Held) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 			continue
 		}
 		// Free now, under the lock the write holds: never a show a
-		// reload brought in since the command was pressed (WP19 review
-		// 3, M1).
+		// reload brought in since the command was pressed.
 		id, ok := a.freeShowID(cur.Config, e.ID)
 		if !ok {
 			return nil, fmt.Errorf("%w: every id made from %s is taken", ErrBadShow, e.ID)
@@ -458,9 +415,8 @@ func (h Held) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 	if _, err := config.DecodeShowsFile(data); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadShow, err) // what would be written wouldn't read back
 	}
-	a.saveStep("staged")
 	// Replaced, then, with nothing left that can fail: the registry and
-	// the published config changed, the watch told, Commit called. What
+	// the published config changed. What
 	// the registry couldn't do is logged once the gate is let go.
 	var problems []func()
 	ids := make([]string, len(edits))
@@ -468,30 +424,10 @@ func (h Held) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 		ids[i] = e.ID
 	}
 	publish := func() {
-		a.saveStep("renamed")
-		var changed []string
-		changed, problems = a.registerShows(defs, order)
+		_, problems = a.registerShows(defs, order)
 		a.publish(func(s *Snapshot) { s.Config = next.WithSavedShows(file, data) })
-		for _, id := range ids {
-			if !slices.Contains(changed, id) {
-				changed = append(changed, id) // a name or its acts: a change all the same
-			}
-		}
-		a.showsChanged(ShowsChange{By: by, IDs: changed})
 	}
-	commit := func() {
-		if c.Commit != nil {
-			for i := range now {
-				if now[i].Show != nil {
-					n := *now[i].Show
-					n.ID, n.Pos, n.Saved = now[i].ID, config.Pos{}, false
-					now[i].Show = &n
-				}
-			}
-			c.Commit(was, now)
-		}
-	}
-	if err := h.Keep(config.LibShows, data, c.Guard, publish, commit); err != nil {
+	if err := h.Keep(config.LibShows, data, c.Guard, publish); err != nil {
 		return nil, err
 	}
 	h.Later(func() {
@@ -499,7 +435,6 @@ func (h Held) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 			fn()
 		}
 	})
-	a.saveStep("published")
 	return func() {
 		a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: ids, Text: c.Text})
 	}, nil

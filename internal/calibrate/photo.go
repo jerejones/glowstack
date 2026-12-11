@@ -12,7 +12,7 @@ import (
 	"github.com/jerejones/glowstack/internal/layout"
 )
 
-// Wall photo mode (decision E6.8): whole strips lit in blocks of 100
+// Wall photo mode: whole strips lit in blocks of 100
 // lights, counted along each strip from where its data comes in, over the
 // strip the session is on, a zone, or Everything, at a brightness of full
 // (40% to begin with) whatever the dimmers are set to. Only strips that
@@ -248,5 +248,5 @@ func (m *Manager) startFlash(t Target, cs []Cursor) {
 	}
 	m.flash = &flashSpec{spec: spec{area, map[string]any{"mode": ModeFlash, "base": int(c.Base), "focus": idx, "dir": st.Step(), "reach": 2,
 		"lo": min(st.First, st.Last), "hi": max(st.First, st.Last)}}, until: m.now().Add(flashFor)}
-	m.timers.AfterFunc(flashFor+50*time.Millisecond, func() { _ = m.Keep() })
+	time.AfterFunc(flashFor+50*time.Millisecond, func() { _ = m.Keep() })
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/jerejones/glowstack/internal/layout"
 )
 
-// Gaps by their real ends (decision E6.7). A gap's two points are the two
+// Gaps by their real ends. A gap's two points are the two
 // graph nodes the config names, each resolved to its strip and light: a
 // strip's end, or a corner inside a strip (never "the last light each
 // side"). The engine keeps a gap's length between those two points as the
@@ -158,7 +158,7 @@ func nodePosition(l *layout.Layout, node string) *Position {
 
 // inLine reports whether a length between the centers of the two lit
 // lights converts to the length between the gap's points by taking off
-// each light's distance from its point (decision E6.7): each lit light is
+// each light's distance from its point: each lit light is
 // its point, or lies on the line through the two points, beyond its own.
 // Anything else (a light beside the gap, a light between the points, a
 // position not known) cannot be converted, and only the points can be

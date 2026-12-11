@@ -52,7 +52,7 @@ func (h Held) KeepAnchors(by journal.By, data []byte, last func() error) (*Reloa
 	if err != nil {
 		return nil, err
 	}
-	if err := h.Keep(config.AnchorsFileName, data, last, nil, nil); err != nil {
+	if err := h.Keep(config.AnchorsFileName, data, last, nil); err != nil {
 		return nil, err
 	}
 	return p.publish(h, by, nil), nil

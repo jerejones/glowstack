@@ -12,10 +12,9 @@ import (
 // Settable is a clock that runs at the system's rate from an instant it is
 // given, and that a test can move to another instant (Set): a test
 // server's one clock (cmd/glowstack --clock-at, only with --loopback),
-// whatever reads the app's clock. Its timers (Timers) are on its own time:
-// an AfterFunc fires once the clock reaches the instant it was due at, so
-// a Set past it fires it at once, and a Set back holds it longer. Every
-// ticks at the system's rate, as a period of time, not an instant.
+// whatever reads the app's clock. Its timers are on its own time: an
+// AfterFunc fires once the clock reaches the instant it was due at, so a
+// Set past it fires it at once, and a Set back holds it longer.
 type Settable struct {
 	mu     sync.Mutex
 	base   time.Time // the clock's time at since
@@ -62,20 +61,18 @@ func (s *Settable) OnSet(fn func()) {
 	s.mu.Unlock()
 }
 
-// AfterFunc implements Timers: f runs once the clock reaches now+d.
-func (s *Settable) AfterFunc(d time.Duration, f func()) Timer {
+// AfterFunc runs f, in its own goroutine, once the clock reaches now+d.
+// stop stops it and reports whether it stopped it before it fired.
+func (s *Settable) AfterFunc(d time.Duration, f func()) (stop func() bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// Its clock is set here, once, before the timer is published; nothing writes it again, so Stop reads it without
-	// the clock's lock (FX5c review 2, B1).
+	// Its clock is set here, once, before the timer is published; nothing
+	// writes it again, so Stop reads it without the clock's lock.
 	st := &settableTimer{clock: s, due: s.nowLocked().Add(d), f: f}
 	s.timers[st] = struct{}{}
 	st.armLocked(s)
-	return st
+	return st.Stop
 }
-
-// Every implements Timers: a period of the system's time.
-func (s *Settable) Every(d time.Duration) Every { return realEvery{time.NewTicker(d)} }
 
 // settableTimer is an AfterFunc on a Settable: its instant, and the system
 // timer armed for what is left to it.
@@ -112,7 +109,7 @@ func (st *settableTimer) armLocked(s *Settable) {
 	st.real = real
 }
 
-// Stop implements Timer.
+// Stop stops the timer; it reports whether it stopped it before it fired.
 func (st *settableTimer) Stop() bool {
 	s := st.clock
 	s.mu.Lock()

@@ -15,7 +15,7 @@ import (
 	"github.com/jerejones/glowstack/internal/layout"
 )
 
-// The walk (decision E6.3): what is left to measure, the corners not yet
+// The walk: what is left to measure, the corners not yet
 // measured on strips that can light and the gaps still at the config's
 // figure, ordered as a walk around the house rather than as a list. The
 // order is a nearest-neighbor tour from the config's first point,
@@ -338,7 +338,7 @@ func (m *Manager) nodeName(id string) string {
 	return app.Humanize(id)
 }
 
-// gapName is a gap's short name (FX5b, WR17), the one every row, line,
+// gapName is a gap's short name, the one every row, line,
 // button and spoken name uses: "The gap from {strip} to {strip}", from the
 // strips its two points are on (a point on no strip by its own name). Two
 // gaps between the same two strips are told apart by their order in the
@@ -541,9 +541,9 @@ type StripProgress struct {
 	// whether it was measured.
 	End EndInfo `json:"end"`
 	// Out are the lights calibration recorded as out on it, for "That
-	// light works after all" outside the walk (the Strips detail; WP17).
+	// light works after all" outside the walk.
 	// At most maxOut, the first along it; OutMore says how many more
-	// there are (review 5, N1), so the list never stops without a word.
+	// there are, so the list never stops without a word.
 	Out     []OutLight `json:"out,omitempty"`
 	OutMore int        `json:"out_more,omitempty"`
 }

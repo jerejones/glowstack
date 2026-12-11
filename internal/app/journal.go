@@ -16,19 +16,12 @@ import (
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
-// openJournal loads history.json and starts recording the house stack's
-// changes and the library into it. It runs before state.json is restored,
-// so looks the restore drops are recorded. A history that doesn't read is
-// a warning (in Restored) and starts empty: it's a record, and must never
-// stop the lights. recordDimmers starts on the dimmers once they're loaded.
+// openJournal starts recording the house stack's changes and the library
+// into the in-memory history. It runs before state.json is restored, so
+// looks the restore drops are recorded. recordDimmers starts on the
+// dimmers once they're loaded.
 func (a *App) openJournal() {
-	a.Journal = journal.New(a.Store, a.Clock.Now, SaveInterval,
-		func(err error) { a.Log.Error("saving the history", "err", err) })
-	if err := a.Journal.Load(); err != nil {
-		a.Restored = append(a.Restored, fmt.Sprintf("%v; the history starts again", err))
-		a.Journal = journal.New(a.Store, a.Clock.Now, SaveInterval,
-			func(err error) { a.Log.Error("saving the history", "err", err) })
-	}
+	a.Journal = journal.New(a.Clock.Now)
 	a.Journal.ListenerPanicked = a.listenerPanicked
 	a.Stack.OnEvent(a.recordStack)
 }
@@ -150,7 +143,7 @@ func (a *App) PlaceName(l stack.Layer) string {
 func (a *App) PlaceWord(id string) string {
 	v := a.Current()
 	if n := v.Config.Places.Names[id]; n != "" {
-		return n // named in the app (slice E7)
+		return n // named in the app
 	}
 	if id == layout.AreaAll {
 		return "Everything"
@@ -265,8 +258,6 @@ func (a *App) stackText(by journal.By, what journal.What, ls []stack.Layer) stri
 		return one("took", "off")
 	case journal.TakeOffAll:
 		return fmt.Sprintf("%s took everything off", who)
-	case journal.PutBack:
-		return one("put back", "on")
 	case journal.Reinstate:
 		return fmt.Sprintf("%s put the looks back as they were", who)
 	case journal.Expire:

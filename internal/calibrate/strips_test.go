@@ -57,8 +57,8 @@ func writeAnchors(t *testing.T, body string) string {
 // confirmGate saves an edit that has nothing to do with the eave.
 func (f *fixture) confirmGate() {
 	f.t.Helper()
-	f.ok(f.m.Select(gate))
-	f.ok(f.m.Confirm(ConfirmOptions{Length: "4 ft"}))
+	f.ok(f.m.Wide(cli).Select(gate))
+	f.ok(f.m.Wide(cli).Confirm(ConfirmOptions{Length: "4 ft"}))
 	if !strings.Contains(f.file(), "from: gate-w, to: gate-e") {
 		f.t.Fatalf("gate not saved:\n%s", f.file())
 	}

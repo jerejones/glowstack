@@ -41,8 +41,7 @@ func porchColor(t *testing.T, a *App, sink *recorder) []byte {
 // A show saved in the app is registered at once, with no restart, and can
 // be put on; it is there again after a restart. What is on keeps playing
 // the show as it was given it: saving it again, deleting it, a restart,
-// none of them change it; putting it on again does (decision 17, for
-// shows). Measured from what is sent to the lights.
+// none of them change it; putting it on again does. Measured from what is sent to the lights.
 func TestASavedShowIsOnAtOnceAndWhatIsOnKeepsIt(t *testing.T) {
 	data := dataDir(t)
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))

@@ -129,7 +129,7 @@ type Gaps struct {
 }
 
 // LeavesGaps reports whether the effect, with the values v, leaves some
-// lights transparent in a frame (decision E2.1 in docs/architecture.md):
+// lights transparent in a frame:
 // the answer for a look, from its pattern and its settings.
 func (d *Def) LeavesGaps(v *Values) bool {
 	if v == nil { // nothing to ask: only a fixed answer is sure
@@ -368,7 +368,7 @@ func SplitParams(raw map[string]any) (common, effect map[string]any) {
 
 // Registry holds effect definitions. It is safe for use from any
 // goroutine: a show saved in the app is registered, replaced or removed
-// while the frame loop and the API read it (slice E9b). A Def, once
+// while the frame loop and the API read it. A Def, once
 // registered, is never changed; Replace puts a new one in its place.
 type Registry struct {
 	mu   sync.RWMutex

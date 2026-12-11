@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
-	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/schedule"
@@ -28,7 +27,6 @@ func (api *API) attachSchedule() {
 		Published: api.publishedSchedule,
 		Fire:      api.fireTimed,
 		Mark:      mark,
-		Timers:    clock.TimersOf(a.Clock),
 	})
 	if c, ok := a.Clock.(interface{ OnSet(func()) }); ok {
 		c.OnSet(mark)

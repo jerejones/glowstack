@@ -16,7 +16,7 @@ import (
 	"github.com/jerejones/glowstack/internal/layout"
 )
 
-// Travels kept by the app (slice E4): the data folder's
+// Travels kept by the app: the data folder's
 // library.yaml's travels, over mappings.yaml. A travel saved, restored or
 // deleted here changes every look that moves along it at once, on the
 // house and in the try-ons, a look inside a show
@@ -25,8 +25,7 @@ import (
 // new path from its next frame, its pattern carrying on. Nothing is
 // reloaded, and no other look changes.
 //
-// The section is written as the places are (decision 16 in the records;
-// SetTravels, under the data gate, never in a house transaction): one
+// The section is written as the places are (SetTravels, under the data gate, never in a house transaction): one
 // that does not load is never written over.
 
 // Errors a travels write refuses with. None writes anything.
@@ -42,23 +41,15 @@ var (
 )
 
 // TravelsWrite is one write of library.yaml's travels: the travels as they
-// are to be, and its change for the history and the watch (the places'
-// watch, the data folder's one).
+// are to be, and its change for the history.
 type TravelsWrite struct {
 	Travels config.Travels
 	// Last is the command's last check before the rename (its deadline);
 	// nil for none. A refusal is returned as it is.
-	Last   func() error
-	By     journal.By
-	Text   string
-	IDs    []string
-	Things []string
-	Words  string
-	// Commit, if set, is called once the travels are published and the
-	// watch told, with the gate still held: the command registers its
-	// undo items there, and makes what goes with it (a try-on's look that
-	// now names the travel). It must not fail.
-	Commit func()
+	Last func() error
+	By   journal.By
+	Text string
+	IDs  []string
 }
 
 // SolveTravel solves a travel's definition on the layout in use, as the
@@ -138,7 +129,7 @@ func solveChanged(l *layout.Layout, cur, next *config.Config) (map[string]*layou
 }
 
 // SetTravels writes library.yaml's travels and puts the travels in use,
-// under the data gate and no house lock (the build's decision 25), as
+// under the data gate and no house lock, as
 // places are written (SetPlaces). First everything that can fail: the
 // file must load (one that doesn't is never written over), the travels it
 // changes are solved on the layout in use, the file is encoded and read
@@ -188,13 +179,7 @@ func (h Held) SetTravels(w TravelsWrite) (note string, told func(), err error) {
 			s.Gen++
 		})
 	}
-	commit := func() {
-		a.placesChanged(PlacesChange{By: w.By, Things: w.Things, Words: w.Words})
-		if w.Commit != nil {
-			w.Commit()
-		}
-	}
-	if err := h.Keep(config.LibTravels, data, w.Last, publish, commit); err != nil {
+	if err := h.Keep(config.LibTravels, data, w.Last, publish); err != nil {
 		return "", nil, err
 	}
 	return note, func() { a.notifyOverlayWritten(w.By, journal.Travel, w.IDs, w.Text) }, nil

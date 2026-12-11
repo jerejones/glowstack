@@ -168,13 +168,13 @@ func TestAdjustErrors(t *testing.T) {
 func TestConfirmFlagsDensity(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
-	f.ok(f.m.Select(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}))
-	f.ok(f.m.Set(-1, 60))
-	st := f.ok(f.m.Confirm(ConfirmOptions{}))
+	f.ok(f.m.Wide(cli).Select(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}))
+	f.ok(f.m.Wide(cli).Set(-1, 60))
+	st := f.ok(f.m.Wide(cli).Confirm(ConfirmOptions{}))
 	if len(st.Checks) == 0 || !strings.Contains(strings.Join(st.Checks, "\n"), "check that the anchor at shed-sw is on the right node") {
 		t.Fatalf("checks = %q", st.Checks)
 	}
-	st = f.ok(f.m.Select(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-nw"}))
+	st = f.ok(f.m.Wide(cli).Select(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-nw"}))
 	if len(st.Checks) != 0 {
 		t.Errorf("checks after select = %q", st.Checks)
 	}

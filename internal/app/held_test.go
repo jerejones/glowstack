@@ -263,23 +263,14 @@ type dragHeld struct {
 	objects, heap int64
 }
 
-// heldBy reads what a holds once its saves are done: state.json's and the
-// history's savers run on timers of their own, and one
-// caught in the middle holds its file's encoding, so they are flushed
-// first, which waits for a save under way, and then settled, which waits
-// for a callback that fired before the flush to finish its work (and
-// ownGoroutines for its goroutine to go). Then two collections, so the
-// profile is of what is live (sync.Pool's second-chance cache empty
-// too).
+// heldBy reads what a holds once state.json's save is done: a save caught
+// in the middle holds its file's encoding, so it is flushed first. Then
+// two collections, so the profile is of what is live (sync.Pool's
+// second-chance cache empty too).
 func heldBy(t *testing.T, a *App) dragHeld {
 	t.Helper()
-	for _, flush := range []func() error{a.saver.Flush, a.Journal.Flush} {
-		if err := flush(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, settle := range []func(){a.saver.Settle, a.Journal.Settle} {
-		settle()
+	if err := a.saver.Flush(); err != nil {
+		t.Fatal(err)
 	}
 	h := dragHeld{reached: reachOf(a), goroutines: ownGoroutines(t)}
 	runtime.GC()

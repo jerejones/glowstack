@@ -9,22 +9,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/jerejones/glowstack/internal/journal"
-
 	"github.com/jerejones/glowstack/internal/config"
 )
 
-// What two screens see (WP17): each press names what its screen showed
-// (Expect), and the server orders them. The second of two presses made on
-// the same view is refused "changed" and does nothing, so a corner is
-// never confirmed twice, a mark is never saved where the person did not
-// see it, Undo never takes back a step its screen did not show, and a
-// Start from a screen that showed the session idle never moves a session
+// What two screens see: each press names what its screen showed (Expect),
+// and the server orders them. The second of two presses made on the same
+// view is refused "changed" and does nothing, so a corner is never
+// confirmed twice, a mark is never saved where the person did not see it,
+// and a Start from a screen that showed the session idle never moves a session
 // another screen has lit.
 func TestASecondScreensPressOnAnOldViewDoesNothing(t *testing.T) {
 	t.Parallel()
@@ -55,8 +51,8 @@ func TestASecondScreensPressOnAnOldViewDoesNothing(t *testing.T) {
 	if _, err := f.m.As(saw).Confirm(ConfirmOptions{}); !isCode(err, "changed") {
 		t.Fatalf("the desk's confirm of a corner already confirmed: %v, want changed", err)
 	}
-	if f.file() != file || len(f.m.State().Progress) == 0 || f.m.State().UndoStep != 1 {
-		t.Fatalf("the second confirm wrote or stepped: undo step %d", f.m.State().UndoStep)
+	if f.file() != file || len(f.m.State().Progress) == 0 || f.m.DoneSeq() != 1 {
+		t.Fatalf("the second confirm wrote or stepped: line %d", f.m.DoneSeq())
 	}
 
 	// A mark moved by another screen since: a confirm naming the old light is refused.
@@ -70,21 +66,9 @@ func TestASecondScreensPressOnAnOldViewDoesNothing(t *testing.T) {
 		t.Fatalf("a confirm of light %d after the mark moved: %v, want changed", at, err)
 	}
 
-	// Undo names the step it showed: after another step, the old name is refused.
-	step := f.m.State().UndoStep
-	f.ok(desk.Skip())
-	if _, err := f.m.As(Call{By: screenA.By, Expect: &Expect{Step: step}}).Undo(UndoOptions{}); !isCode(err, "changed") {
-		t.Fatalf("Undo of step %d after a newer one: %v, want changed", step, err)
-	}
-	newest := f.m.State().UndoStep
-	if newest == step {
-		t.Fatal("the skip made no step")
-	}
-	f.ok(f.m.As(Call{By: screenA.By, Expect: &Expect{Step: newest}}).Undo(UndoOptions{}))
 }
 
-// A save holds no lock the session's readers or its tick take (K1's
-// review, N1; decision 25): with the write held at the disk, a screen's
+// A save holds no lock the session's readers or its tick take: with the write held at the disk, a screen's
 // read and the tick both return, and say a save is on its way; the save
 // then completes. The planted defect (change keeping the session's lock)
 // fails at the read.
@@ -125,15 +109,15 @@ func TestASaveHoldsNothingTheSessionsReadersWaitFor(t *testing.T) {
 	if err := <-saved; err != nil {
 		t.Fatal(err)
 	}
-	if st := f.m.State(); st.Writing || st.UndoStep == 0 {
-		t.Fatalf("after the save: writing %v, undo step %d", st.Writing, st.UndoStep)
+	if st := f.m.State(); st.Writing || st.Done == nil || !st.Done.Saved {
+		t.Fatalf("after the save: writing %v, line %+v", st.Writing, st.Done)
 	}
 }
 
 // A hand edit of anchors.yaml that a reload has read is kept by the next
 // save (the save starts from the config the reload published); one that no
 // reload has read is never written over: the save is refused and the
-// file left as the hand left it (decision 16).
+// file left as the hand left it.
 func TestAHandEditIsNeverWrittenOver(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
@@ -157,9 +141,9 @@ func TestAHandEditIsNeverWrittenOver(t *testing.T) {
 	if _, err := f.app.Reload(); err != nil {
 		t.Fatal(err)
 	}
-	f.ok(op.Undo(UndoOptions{}))
+	f.ok(op.Forget(&eaveMid))
 	if got := f.file(); strings.Contains(got, "shed-eave-mid") || !strings.Contains(got, "offset: 190,") {
-		t.Fatalf("Undo after a hand edit read by a reload: want the corner gone and shed-sw at 190:\n%s", got)
+		t.Fatalf("a save after a hand edit read by a reload: want the corner gone and shed-sw at 190:\n%s", got)
 	}
 }
 
@@ -195,7 +179,7 @@ func TestAPointIsReadAndAnEndReturnsWhereItWasOpened(t *testing.T) {
 	}
 }
 
-// Ending the light never waits on a save (review 1, M3): with a confirm's
+// Ending the light never waits on a save: with a confirm's
 // write held at the disk, the lease running out (by the test's clock) and
 // an explicit Stop each end the light at once, and the house is dark at
 // 0%; the save then completes, keeps its measurement, and neither relights
@@ -283,7 +267,7 @@ func TestEndingTheLightNeverWaitsOnASave(t *testing.T) {
 	}
 }
 
-// A press names the session's revision its screen showed (review 1, M4):
+// A press names the session's revision its screen showed:
 // two screens on the same view, the second's press arrives after the
 // first's and is refused "changed", with no write, no step and no flash.
 // The target may be the same before and after (a corner opened from
@@ -297,20 +281,20 @@ func TestASecondPressOnTheSameViewIsRefusedByItsRevision(t *testing.T) {
 		return Call{By: screenA.By, Expect: &Expect{Rev: rev}}, Call{By: screenB.By, Expect: &Expect{Rev: rev}}
 	}
 	// stale runs a press made on an old view: refused "changed", with the file, the Undo step and the flash (where
-	// and until when it was set) exactly as they were frozen before it (review 2, N3).
+	// and until when it was set) exactly as they were frozen before it.
 	stale := func(what string, press func() error) {
 		t.Helper()
 		f.m.mu.Lock()
 		flash := flashText(f.m.flash)
 		f.m.mu.Unlock()
-		file, steps := f.file(), f.m.State().UndoStep
+		file, steps := f.file(), f.m.DoneSeq()
 		if err := press(); !isCode(err, "changed") {
 			t.Fatalf("%s: %v, want changed", what, err)
 		}
 		f.m.mu.Lock()
 		after := flashText(f.m.flash)
 		f.m.mu.Unlock()
-		if f.file() != file || f.m.State().UndoStep != steps || after != flash {
+		if f.file() != file || f.m.DoneSeq() != steps || after != flash {
 			t.Fatalf("%s wrote, stepped or flashed", what)
 		}
 	}
@@ -356,7 +340,7 @@ func TestASecondPressOnTheSameViewIsRefusedByItsRevision(t *testing.T) {
 	stale("the desk's skip on its old view", call(b, func(o Op) (State, error) { return o.Skip() }))
 }
 
-// A Start names the idle view it was pressed on (WP17 review 2, M1): after
+// A Start names the idle view it was pressed on: after
 // another screen's Start and the lease running out, the session is idle
 // again, but at another revision, and the old Start is refused.
 func TestAStartFromBeforeTheLeaseRanOutIsRefused(t *testing.T) {
@@ -382,8 +366,8 @@ func TestAStartFromBeforeTheLeaseRanOutIsRefused(t *testing.T) {
 	}
 }
 
-// "That light works after all" outside the walk (the Strips detail; WP17,
-// N2): a light recorded as out is listed in its strip's progress, by its
+// "That light works after all" outside the walk (the Strips detail): a
+// light recorded as out is listed in its strip's progress, by its
 // number along the strip and its controller index, and the config's figure
 // again for that one light takes the record back, with the step's words.
 func TestALightRecordedOutIsListedAndTakenBackOutsideTheWalk(t *testing.T) {
@@ -418,107 +402,8 @@ func TestALightRecordedOutIsListedAndTakenBackOutsideTheWalk(t *testing.T) {
 	}
 }
 
-// Who else is on the session (the desk's chip; N2): a screen whose press
-// changed it is listed for ten minutes; a refused press lists nobody.
-func TestTheScreensThatPressedAreListedForTenMinutes(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, exampleDir+"/data", nil)
-	f.ok(f.m.As(screenA).Aim(eaveMid, AimOptions{}))
-	if _, err := f.m.As(Call{By: screenB.By, Expect: &Expect{Rev: 1}}).Start(&eaveMid); !isCode(err, "changed") {
-		t.Fatalf("a Start naming another revision: %v", err)
-	}
-	if got := labels(f.m.State().Screens); !slices.Equal(got, []string{screenA.By.Label}) {
-		t.Fatalf("after one press and one refused: %v", got)
-	}
-	f.clock.Advance(time.Second) // the order is by time: B presses after A (review 5, M1)
-	f.ok(f.m.As(screenB).Start(nil))
-	if got := labels(f.m.State().Screens); !slices.Equal(got, []string{screenA.By.Label, screenB.By.Label}) {
-		t.Fatalf("after both pressed: %v", got)
-	}
-	f.clock.Advance(Lease + time.Second)
-	if got := f.m.State().Screens; len(got) != 0 {
-		t.Fatalf("ten minutes later: %v", got)
-	}
-}
-
-// Screens that pressed at the same instant are listed by their public id,
-// never in the order a map gives them (review 5, M1): six screens' presses
-// on a frozen clock, listed sorted, whatever order they pressed in.
-func TestScreensThatPressedAtOneInstantAreListedByID(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, exampleDir+"/data", nil)
-	ids := []string{"s3", "s6", "s1", "s5", "s2", "s4"}
-	for _, id := range ids {
-		by := journal.Screen(id+"@boot", "Screen "+id)
-		f.ok(f.m.As(Call{By: by}).Aim(eaveMid, AimOptions{}))
-		f.ok(f.m.As(Call{By: by}).Aim(gate, AimOptions{}))
-	}
-	want := slices.Sorted(slices.Values(ids))
-	var got []string
-	for _, s := range f.m.State().Screens {
-		got = append(got, s.Screen)
-	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("six presses at one instant: %v, want %v", got, want)
-	}
-}
-
-// labels is the names of the screens listed.
-func labels(on []ScreenOn) []string {
-	var out []string
-	for _, s := range on {
-		out = append(out, s.Label)
-	}
-	return out
-}
-
-// A screen is one screen by its public id, whatever it is called (review
-// 5, S2): two screens with one name are two; a screen renamed is one,
-// with its newest name; a refused press adds no one; and Keep, the
-// server's tick, lets go of a screen ten minutes after its last press and
-// says so (its listener told), with nothing else changed.
-func TestTheScreensThatPressedAreOnesByTheirPublicID(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, exampleDir+"/data", nil)
-	one, two := journal.Screen("s1@boot", "Phone"), journal.Screen("s2@boot", "Phone")
-	f.ok(f.m.As(Call{By: one}).Aim(eaveMid, AimOptions{}))
-	f.clock.Advance(time.Second)
-	f.ok(f.m.As(Call{By: two}).Aim(gate, AimOptions{}))
-	if got := f.m.State().Screens; !slices.Equal(got, []ScreenOn{{"s1", "Phone"}, {"s2", "Phone"}}) {
-		t.Fatalf("two screens with one name: %v", got)
-	}
-	f.clock.Advance(time.Second)
-	renamed := journal.Screen("s1@boot", "Porch phone")
-	f.ok(f.m.As(Call{By: renamed}).Aim(eaveMid, AimOptions{}))
-	if got := f.m.State().Screens; !slices.Equal(got, []ScreenOn{{"s2", "Phone"}, {"s1", "Porch phone"}}) {
-		t.Fatalf("a screen renamed: %v", got)
-	}
-	three := journal.Screen("s3@boot", "Desk")
-	if _, err := f.m.As(Call{By: three, Expect: &Expect{Rev: 1}}).Start(nil); !isCode(err, "changed") {
-		t.Fatalf("a refused press: %v", err)
-	}
-	if got := len(f.m.State().Screens); got != 2 {
-		t.Fatalf("a refused press added a screen: %d listed", got)
-	}
-	told := 0
-	f.m.OnChange(func() { told++ })
-	f.clock.Advance(Lease) // s2's last press is now ten minutes and a second old; s1's, ten minutes
-	if err := f.m.Keep(); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.m.State().Screens; !slices.Equal(got, []ScreenOn{{"s1", "Porch phone"}}) || told != 1 {
-		t.Fatalf("ten minutes after s2's press: %v, told %d", got, told)
-	}
-	if err := f.m.Keep(); err != nil {
-		t.Fatal(err)
-	}
-	if told != 1 {
-		t.Fatalf("Keep told of a change with none: %d", told)
-	}
-}
-
 // A Start with no revision (the old API's, glowctl's) is fenced by the
-// light's generation it read as it arrived (review 4, M1): End or Stop
+// light's generation it read as it arrived: End or Stop
 // after it arrived refuses it "changed", lit or idle at the time; a Start
 // that arrives after them lights.
 func TestAStartWithNoRevisionIsFencedByWhenItArrived(t *testing.T) {
@@ -549,7 +434,7 @@ func TestAStartWithNoRevisionIsFencedByWhenItArrived(t *testing.T) {
 }
 
 // A strip's lights recorded as out are listed up to twenty, the first
-// along it, and how many more there are is said (review 5, N1): 25 lights
+// along it, and how many more there are is said: 25 lights
 // recorded out on one strip list 20 and say 5 more; taking one listed back
 // lists the next.
 func TestTheLightsRecordedOutSayHowManyMoreThereAre(t *testing.T) {
@@ -581,7 +466,7 @@ func TestTheLightsRecordedOutSayHowManyMoreThereAre(t *testing.T) {
 	}
 }
 
-// The idle session says how its light last ended (FX3b, WS10): never lit,
+// The idle session says how its light last ended: never lit,
 // nothing; started, two corners confirmed and stopped, by that screen with
 // two saved; an idle Stop changes nothing of it; started again, nothing
 // while it lights, and none saved yet; the ten minutes run out, by
@@ -624,8 +509,7 @@ func TestTheIdleSessionSaysHowItsLightLastEnded(t *testing.T) {
 // A corner still estimated, confirmed from progress by strip, goes on to
 // its strip's next corner not measured, past one that is measured; a Skip
 // on the strip's last brings the list back, on the strip. A corner measured
-// again from progress is measured alone: the list is back at once (FX3b,
-// WS5). The example's eave strip: corner 1 and 3 estimated, 2 measured.
+// again from progress is measured alone: the list is back at once. The example's eave strip: corner 1 and 3 estimated, 2 measured.
 func TestACornerFromProgressGoesOnAlongItsStrip(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "", nil) // the config's measurements only
@@ -668,7 +552,7 @@ func TestACornerFromProgressGoesOnAlongItsStrip(t *testing.T) {
 }
 
 // A gap's line says its length as a person reads it, in both units, each to
-// the step its buttons move in (FX3b, WS37), never the stored meters at
+// the step its buttons move in, never the stored meters at
 // full precision.
 func TestAGapsLengthIsSaidInBothUnits(t *testing.T) {
 	t.Parallel()

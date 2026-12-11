@@ -22,8 +22,10 @@ import (
 var (
 	eaveMid = Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-eave-mid"}
 	gate    = Target{Kind: KindGap, From: "gate-w", To: "gate-e"}
-	screenA = Call{By: journal.Screen("s1", "Phone 1")}
-	screenB = Call{By: journal.Screen("s2", "Laptop")}
+	screenA = Call{By: journal.By{Kind: journal.KindAPI, Label: "Phone 1"}}
+	screenB = Call{By: journal.By{Kind: journal.KindAPI, Label: "Laptop"}}
+	cli     = Call{By: journal.API}
+	api     = Call{By: journal.API, wide: true} // the command line's call
 )
 
 // dark reports whether every light of the frame is black.
@@ -180,7 +182,7 @@ func TestTheWalkIsNoLongerThanNearestNeighbor(t *testing.T) {
 }
 
 // A skipped step comes round once more after the rest; skipped again it is
-// left to do. Undo takes back a skip.
+// left to do.
 func TestSkippedStepsComeRoundOnce(t *testing.T) {
 	t.Parallel()
 	f := newLarge(t)
@@ -194,11 +196,6 @@ func TestSkippedStepsComeRoundOnce(t *testing.T) {
 	if sameTarget(*st.Target, first) || !sameTarget(st.Walk[len(st.Walk)-1].Target, first) || st.Walk[len(st.Walk)-1].Skipped != 1 {
 		t.Fatalf("after a skip: target %v, last %v", st.Target, st.Walk[len(st.Walk)-1])
 	}
-	st = f.ok(op.Undo(UndoOptions{}))
-	if !sameTarget(*st.Target, first) || st.Walk[0].Skipped != 0 {
-		t.Fatalf("undo of a skip: target %v", st.Target)
-	}
-	f.ok(op.Skip())
 	f.ok(op.Aim(first, AimOptions{}))
 	st = f.ok(op.Skip())
 	if len(st.Left) != 1 || !sameTarget(st.Left[0].Target, first) {
@@ -207,7 +204,7 @@ func TestSkippedStepsComeRoundOnce(t *testing.T) {
 }
 
 // The pass's state machine. After every transition: the saved file, the
-// held points, the ruler's target, the lights and Undo.
+// held points, the ruler's target and the lights.
 func TestMeasureAllAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
@@ -243,8 +240,8 @@ func TestMeasureAllAgain(t *testing.T) {
 	st = f.ok(op.SetLight(197))
 	st = f.ok(op.Confirm(ConfirmOptions{}))
 	unchanged("one corner held")
-	if st.Target.Node != "shed-nw" || st.Done.Saved || st.Pass.Corners[0].State != "held" || st.Undo != "" {
-		t.Fatalf("after corner 1: target %v, done %+v, undo %q", st.Target, st.Done, st.Undo)
+	if st.Target.Node != "shed-nw" || st.Done.Saved || st.Pass.Corners[0].State != "held" {
+		t.Fatalf("after corner 1: target %v, done %+v", st.Target, st.Done)
 	}
 	if c := st.Cursors[0]; c.Lo.Light != 198 || c.Lo.By != "held" {
 		t.Fatalf("corner 2 is held by the pass's corner 1: %+v", c.Lo)
@@ -285,15 +282,15 @@ func TestMeasureAllAgain(t *testing.T) {
 	// Corner 3 skipped: its estimate still lies past 316, so it keeps it,
 	// and the pass is saved as one step.
 	st = f.ok(op.Skip())
-	if st.Pass != nil || !st.Done.Saved || st.Undo == "" {
+	if st.Pass != nil || !st.Done.Saved {
 		t.Fatalf("after the last corner: pass %+v, done %+v", st.Pass, st.Done)
 	}
 	if !strings.Contains(f.file(), "node: shed-sw, offset: 196,") || !strings.Contains(f.file(), "node: shed-nw, offset: 315,") {
 		t.Fatalf("anchors.yaml after the pass:\n%s", f.file())
 	}
-	// Undo puts every old measurement back.
-	f.ok(op.Undo(UndoOptions{}))
-	unchanged("undo of the pass")
+	// A fresh site for the next case.
+	f = newFixture(t, exampleDir+"/data", nil)
+	op = f.m.As(screenA)
 
 	// A skipped corner that no longer fits: nothing is saved until it is
 	// measured.
@@ -311,8 +308,8 @@ func TestMeasureAllAgain(t *testing.T) {
 	if st.Pass != nil || !strings.Contains(f.file(), "node: shed-nw, offset: 319,") {
 		t.Fatalf("after measuring it:\n%s", f.file())
 	}
-	f.ok(op.Undo(UndoOptions{}))
-	unchanged("undo")
+	f = newFixture(t, exampleDir+"/data", nil)
+	op = f.m.As(screenA)
 
 	// The X and "the whole strip is dark" drop a pass and keep every old
 	// measurement.
@@ -410,7 +407,7 @@ func TestShorteningAStrip(t *testing.T) {
 // between the two lit lights' centers is converted. With an end light
 // recorded as out, the nearest that works is lit, and the length still
 // comes out right. A measured gap can be measured again, put back to the
-// config's figure, and Undo restores the value and where it came from.
+// config's figure.
 func TestGapsByTheirRealEnds(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
@@ -430,14 +427,10 @@ func TestGapsByTheirRealEnds(t *testing.T) {
 	if gp := gapOf(f.m.State(), gate); gp.Length != 1.3 || gp.Source != "measured" {
 		t.Fatalf("saved: %+v", gp)
 	}
-	// Put the config's back, then Undo: the measured value and its source.
+	// Put the config's back.
 	f.ok(op.Forget(&gate))
 	if gp := gapOf(f.m.State(), gate); gp.Source != "config" || gp.Length != 1.2 {
 		t.Fatalf("config's again: %+v", gp)
-	}
-	f.ok(op.Undo(UndoOptions{}))
-	if gp := gapOf(f.m.State(), gate); gp.Source != "measured" || math.Abs(gp.Length-1.3) > 1e-6 {
-		t.Fatalf("undo: %+v", gp)
 	}
 
 	// fence-west's last light recorded as out: the green light is one in.
@@ -476,40 +469,5 @@ func TestAGapThatEndsInsideAStrip(t *testing.T) {
 	}
 	if !strings.Contains(g.Instruction, "center of the green light") {
 		t.Errorf("instruction %q", g.Instruction)
-	}
-}
-
-// Undo takes back the session's last step whoever made it, a light
-// recorded as out included; a measurement changed since asks first.
-func TestUndoIsTheSessions(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, exampleDir+"/data", nil)
-	a, b := f.m.As(screenA), f.m.As(screenB)
-	saved := f.file()
-	f.ok(a.Aim(eaveMid, AimOptions{}))
-	f.ok(a.Out(false))
-	if st := f.m.State(); !st.Cursors[0].Dead || st.Undo == "" {
-		t.Fatalf("out: %+v", st.Cursors[0])
-	}
-	f.ok(b.Undo(UndoOptions{}))
-	if f.file() != saved && strings.Contains(f.file(), "dead") {
-		t.Fatalf("undo of the light out:\n%s", f.file())
-	}
-	f.ok(a.Aim(eaveMid, AimOptions{}))
-	f.ok(a.SetLight(400))
-	f.ok(a.Confirm(ConfirmOptions{}))
-	// The command line measures it again behind the session's back.
-	if _, err := f.m.Select(eaveMid); err != nil {
-		t.Fatal(err)
-	}
-	f.ok(f.m.Set(-1, 410))
-	f.ok(f.m.Confirm(ConfirmOptions{}))
-	f.m.steps = f.m.steps[:len(f.m.steps)-1] // as if made elsewhere
-	if _, err := b.Undo(UndoOptions{}); !isCode(err, "needs_confirm") {
-		t.Fatalf("undo over another change: %v", err)
-	}
-	f.ok(b.Undo(UndoOptions{Confirm: true}))
-	if strings.Contains(f.file(), "shed-eave-mid") {
-		t.Errorf("after a confirmed undo:\n%s", f.file())
 	}
 }

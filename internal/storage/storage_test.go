@@ -5,14 +5,13 @@
 package storage
 
 import (
-	"github.com/jerejones/glowstack/internal/clock"
-
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -52,80 +51,39 @@ func TestWriteFileAtomicFailureKeepsOld(t *testing.T) {
 }
 
 // A saver saves at once, then at most once an interval: triggers in
-// between are one save, when the interval has passed on its clock. Close
-// saves what is pending, and nothing is saved after it.
-//
-// When a save is due is read off the clock's timers, not off the saves:
-// a timer the clock has reached is gone from it when Advance returns,
-// while its save runs in a goroutine of its own, so the absence of a save
-// a moment later would prove nothing.
+// between are one save, when the interval has passed. Close saves what is
+// pending, and nothing is saved after it.
 func TestSaverDebounces(t *testing.T) {
-	t.Parallel()
-	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
-	saved := make(chan struct{}, 4)
-	s := NewSaver(50*time.Millisecond, func() error { saved <- struct{}{}; return nil }, nil).On(clk)
-	waiting := func(want int, what string) {
-		t.Helper()
-		if n := clk.Waiting(); n != want {
-			t.Fatalf("%s: %d saves waiting, want %d", what, n, want)
-		}
-	}
-	s.Trigger()
-	<-saved // the first, at once
-	for range 19 {
-		s.Trigger()
-	}
-	waiting(1, "19 triggers within the interval")
-	clk.Advance(49 * time.Millisecond)
-	waiting(1, "a moment before the interval had passed")
-	clk.Advance(time.Millisecond)
-	waiting(0, "the interval passed")
-	<-saved // the other 19, as one
-	s.Trigger()
-	waiting(1, "a trigger within the next interval")
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	waiting(0, "closed")
-	<-saved // close saved the pending change
-	s.Trigger()
-	waiting(0, "a trigger after close")
-	select {
-	case <-saved:
-		t.Fatal("saved after close")
-	default:
-	}
-}
-
-// Settle returns only once no timer of the saver's is armed and each one
-// that fired has run its callback to the end: a save due at once, a timer
-// Flush stopped, and one the clock reached.
-func TestSaverSettles(t *testing.T) {
-	t.Parallel()
-	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
-	var saves atomic.Int32
-	s := NewSaver(time.Hour, func() error { saves.Add(1); return nil }, nil).On(clk)
-	s.Settle() // nothing armed
-	for _, step := range []struct {
-		what string
-		do   func()
-	}{
-		{"a save due at once", func() {}},
-		{"a timer Flush stopped", func() {
-			if err := s.Flush(); err != nil {
-				t.Fatal(err)
+	synctest.Test(t, func(t *testing.T) {
+		var saves atomic.Int32
+		s := NewSaver(50*time.Millisecond, func() error { saves.Add(1); return nil }, nil)
+		saved := func(want int32, what string) {
+			t.Helper()
+			synctest.Wait()
+			if n := saves.Load(); n != want {
+				t.Fatalf("%s: %d saves, want %d", what, n, want)
 			}
-		}},
-		{"a timer the clock reached", func() { clk.Advance(time.Hour) }},
-	} {
-		n := saves.Load()
-		s.Trigger()
-		step.do()
-		s.Settle()
-		if saves.Load() != n+1 || clk.Waiting() != 0 {
-			t.Fatalf("%s: settled with %d saves of %d, %d timers armed", step.what, saves.Load(), n+1, clk.Waiting())
 		}
-	}
+		s.Trigger()
+		saved(1, "the first trigger")
+		for range 19 {
+			s.Trigger()
+		}
+		saved(1, "19 triggers within the interval")
+		time.Sleep(49 * time.Millisecond)
+		saved(1, "a moment before the interval had passed")
+		time.Sleep(time.Millisecond)
+		saved(2, "the interval passed")
+		s.Trigger()
+		saved(2, "a trigger within the next interval")
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		saved(3, "closed")
+		s.Trigger()
+		time.Sleep(time.Hour)
+		saved(3, "a trigger after close")
+	})
 }
 
 func TestSaverFlushNothingToDo(t *testing.T) {
@@ -139,8 +97,6 @@ func TestSaverFlushNothingToDo(t *testing.T) {
 // A save that fails is reported, and the change is saved by the next
 // flush.
 func TestSaverRetriesAfterError(t *testing.T) {
-	t.Parallel()
-	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
 	var fail atomic.Bool
 	fail.Store(true)
 	errs := make(chan error, 1)
@@ -149,7 +105,7 @@ func TestSaverRetriesAfterError(t *testing.T) {
 			return errors.New("disk full")
 		}
 		return nil
-	}, func(err error) { errs <- err }).On(clk)
+	}, func(err error) { errs <- err })
 	s.Trigger()
 	<-errs
 	fail.Store(false)

@@ -412,7 +412,7 @@ func formatMeters(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64) + " m"
 }
 
-// lengthWords says a length as a person reads it (FX3b, WS37), in both
+// lengthWords says a length as a person reads it, in both
 // units, each to the step its buttons move in: feet and whole inches, then
 // meters to the centimeter, "3 ft 10 in (1.17 m)". A screen shows the one
 // its device uses (cal.ts, inUnit); the history keeps both.

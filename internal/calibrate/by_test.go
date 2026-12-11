@@ -19,9 +19,9 @@ func TestCalibrationChangesAreCalibrations(t *testing.T) {
 	var evs []stack.Event
 	f.app.Stack.OnEvent(func(e stack.Event) { evs = append(evs, e) })
 	before := len(f.app.Journal.Entries())
-	f.ok(f.m.Start(nil))
-	f.ok(f.m.Nudge(0, 3))
-	f.m.End()
+	f.ok(f.m.Wide(cli).Start(nil))
+	f.ok(f.m.Wide(cli).Nudge(0, 3))
+	f.m.Wide(cli).End()
 	if len(evs) < 3 {
 		t.Fatalf("%d events, want a push, an edit and a take-off at least", len(evs))
 	}

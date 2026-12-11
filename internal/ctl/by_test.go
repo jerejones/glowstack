@@ -36,7 +36,4 @@ func TestGlowctlChangesAreTheCommandLines(t *testing.T) {
 	if es[0].Text != "Command line put Solid on Porch" {
 		t.Errorf("text %q", es[0].Text)
 	}
-	if d := a.Dimmers(); d.Master.By != journal.CLI || d.Zones["porch"].By != journal.CLI {
-		t.Errorf("dimmers %+v", d)
-	}
 }

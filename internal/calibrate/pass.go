@@ -10,16 +10,15 @@ import (
 	"strings"
 )
 
-// "Measure all again" (decision E6.5): a pass over one strip's corners,
-// for a strip whose lights have shifted, saved as one step and undone as
-// one. It walks the corners in the order of their lights. Inside it a
+// "Measure all again": a pass over one strip's corners, for a strip whose
+// lights have shifted, saved as one step. It walks the corners in the order of their lights. Inside it a
 // corner is held only by the strip's ends and by the corners already
 // confirmed in this pass, with a light kept for each corner still to come,
 // so every corner always has a legal light. A confirmation inside it is
 // held, not saved: it is lit blue on the strip and gets no flash. Nothing
 // is written until the last corner is confirmed; then every held corner is
 // saved at once, checked like any write. Back takes back the newest held
-// confirmation; Undo, after the pass, puts every old measurement back.
+// confirmation.
 //
 // A corner skipped in the pass keeps its old light if that still lies
 // between its new neighbors; otherwise the pass says so and saves nothing
@@ -307,11 +306,9 @@ func (m *Manager) passFinish(o Op) error {
 	if held < len(p.corners) {
 		text = fmt.Sprintf("%d of %d corners of %s measured again", held, len(p.corners), m.stripName(run))
 	}
-	// The step keeps where the session was before the pass began: Undo
-	// after it puts every old measurement back and leaves no pass open.
 	// The pass stays open while the file is written (change lets go of the
 	// session's lock for the disk, and a reader meanwhile sees the session
-	// as it was); the step is made to keep no pass below.
+	// as it was); it ends below once the save lands.
 	save := m.pass
 	err := m.saveStep(o, text, func(ms *measurements) error {
 		for _, c := range save.corners {
@@ -323,9 +320,6 @@ func (m *Manager) passFinish(o Op) error {
 	})
 	if err != nil {
 		return err
-	}
-	if st := m.lastStep(); st != nil {
-		st.target, st.origin, st.back, st.pass = save.before, save.origin, nil, nil
 	}
 	last := save.corners[save.order[len(save.order)-1]]
 	m.startFlash(Target{Kind: KindAnchor, Run: run, Node: last.node}, nil)

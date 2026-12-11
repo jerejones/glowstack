@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
@@ -295,36 +296,47 @@ func TestCoalescing(t *testing.T) {
 }
 
 // TestMaxFPS: at max_fps 20, a frame sent less than 50 ms after the last
-// waits out the rest of the gap, on the sink's clock; one sent after it
-// goes at once.
+// waits out the rest of the gap; one sent after it goes at once. It runs
+// in a synctest bubble on a scripted connection, so the gap is the
+// bubble's fake time.
 func TestMaxFPS(t *testing.T) {
-	ctx := t.Context()
-	d, addr := fake(t, ctx, fakewled.Config{Name: "slow", Pixels: 10})
-	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
-	const gap = 50 * time.Millisecond
-	s := ddp.New([]ddp.Target{{ID: "slow", Addr: addr, MaxFPS: 20}}, ddp.Options{Clock: c})
-	t.Cleanup(func() { _ = s.Close() })
-	first := solid("slow", 10, 1)
-	s.Send(&first)
-	waitFor(t, d, first.Data)
-	next := solid("slow", 10, 2)
-	s.Send(&next)
-	eventually(t, func() (string, bool) {
-		if got, _ := d.Frame(); bytes.Equal(got, next.Data) {
+	synctest.Test(t, func(t *testing.T) {
+		conn := &scriptedConn{}
+		dial := func(string, string) (net.Conn, error) { return conn, nil }
+		const gap = 50 * time.Millisecond
+		s := ddp.New([]ddp.Target{{ID: "slow", Addr: "192.0.2.1:4048", MaxFPS: 20}}, ddp.Options{Dial: dial})
+		defer s.Close()
+		written := func() int {
+			synctest.Wait()
+			conn.mu.Lock()
+			defer conn.mu.Unlock()
+			return len(conn.pkts)
+		}
+		first := solid("slow", 10, 1)
+		s.Send(&first)
+		if n := written(); n != 1 {
+			t.Fatalf("first frame: %d packets written, want 1", n)
+		}
+		next := solid("slow", 10, 2)
+		s.Send(&next)
+		if n := written(); n != 1 {
 			t.Fatal("the next frame was sent without waiting for the gap")
 		}
-		return "no timer armed for the gap", c.Waiting() == 1
+		time.Sleep(gap - time.Nanosecond)
+		if n := written(); n != 1 {
+			t.Fatalf("the gap ended before %v", gap)
+		}
+		time.Sleep(time.Nanosecond)
+		if n := written(); n != 2 {
+			t.Fatalf("the gap passed: %d packets written, want 2", n)
+		}
+		time.Sleep(gap)
+		last := solid("slow", 10, 3)
+		s.Send(&last)
+		if n := written(); n != 3 {
+			t.Fatalf("a frame sent after the gap waited: %d packets written, want 3", n)
+		}
 	})
-	c.Advance(gap - time.Nanosecond)
-	if c.Waiting() != 1 {
-		t.Fatalf("the gap ended before %v", gap)
-	}
-	c.Advance(time.Nanosecond)
-	waitFor(t, d, next.Data)
-	c.Advance(gap)
-	last := solid("slow", 10, 3)
-	s.Send(&last)
-	waitFor(t, d, last.Data) // the clock is not moved: no wait
 }
 
 func TestUnreachableDoesNotBlock(t *testing.T) {
@@ -362,16 +374,16 @@ func TestUnreachableDoesNotBlock(t *testing.T) {
 	}
 }
 
-// TestLateFrames: a controller's late frames (FX3a, WS2) are sends that
+// TestLateFrames: a controller's late frames are sends that
 // outlasted its frame period (its MaxFPS gap here, 25 ms). On the sender's
 // manual clock, the first frame's send is where the test acts (Sending):
 // the next frame is given during it, and the clock is moved by how long
 // the send "takes". A frame that arrives during a send that takes 2 ms is
-// the next frame, sent on time: none late (WP16's counter counted it). A
+// the next frame, sent on time: none late. A
 // send that takes 60 ms overran its period: one late. The sender is held
 // once the first send is counted (Sent, which is called after the count)
 // while the clock is moved past the gap, so nothing the test does lands
-// inside a send it measures (FX3a review 1, M1). Nothing waits on the clock: the test moves it.
+// inside a send it measures. Nothing waits on the clock: the test moves it.
 func TestLateFrames(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -420,7 +432,7 @@ func TestLateFrames(t *testing.T) {
 	}
 }
 
-// TestWhatASlowSendDoesNotCount (FX3a review 1, M3): a slow send times
+// TestWhatASlowSendDoesNotCount: a slow send times
 // the send alone, from its start. A worker held 150 ms after a frame was
 // handed to it and before it takes it (Taking), or frames given 150 ms
 // apart to an uncapped controller (the drawing slowed), are delays the

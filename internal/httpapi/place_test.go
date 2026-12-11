@@ -23,7 +23,7 @@ func (f *fixture) pushSet(color string, targets, except []string) stack.Layer {
 	f.t.Helper()
 	l := stack.Layer{Effect: "solid", Params: map[string]any{"color": color, "fade_in": "0s", "fade_out": "0s"}}
 	l.SetPlace(targets, except)
-	l, err := f.app.Stack.Push(journal.Screen("s1", "Phone"), l)
+	l, err := f.app.Stack.Push(journal.By{Kind: journal.KindAPI, Label: "Phone"}, l)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -97,14 +97,14 @@ func TestAPIReportsASetAndTargetReplacesIt(t *testing.T) {
 		t.Errorf("edit clearing except: %v", l)
 	}
 	f.must(http.StatusOK, "PATCH", "/api/v1/layers/"+set.ID, map[string]any{"except": []string{"shed-north"}})
+	if e := f.lastEntries(5); !slices.ContainsFunc(e, func(e journal.Entry) bool { return e.Text == "API changed Solid on Porch and Shed, except Shed north" }) {
+		t.Errorf("history %+v", e)
+	}
 
 	// A restart keeps it.
 	f.restart()
 	if got := f.layer(set.ID); !slices.Equal(got.Targets, set.Targets) || !slices.Equal(got.Except, set.Except) || len(f.app.Restored) != 0 {
 		t.Errorf("after a restart: %+v %v", got, f.app.Restored)
-	}
-	if e := f.lastEntries(5); !slices.ContainsFunc(e, func(e journal.Entry) bool { return e.Text == "API changed Solid on Porch and Shed, except Shed north" }) {
-		t.Errorf("history %+v", e)
 	}
 }
 

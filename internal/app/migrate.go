@@ -99,9 +99,10 @@ func prepareState(dataDir string) ([]byte, error) {
 		Master *float64           `json:"master"`
 		Zones  map[string]float64 `json:"zones"`
 	}
+	// dimmers.json also kept who set each dimmer; that is no longer kept.
 	var dm struct {
-		Master *Setter            `json:"master"`
-		Zones  map[string]Setter  `json:"zones"`
+		Master any                `json:"master"`
+		Zones  map[string]any     `json:"zones"`
 		Lit    map[string]float64 `json:"lit"`
 	}
 	var wled json.RawMessage
@@ -129,15 +130,9 @@ func prepareState(dataDir string) ([]byte, error) {
 	if !found {
 		return nil, nil
 	}
-	d := dimmersDoc{Master: 1, Zones: lv.Zones, SetBy: dm.Zones}
+	d := dimmersDoc{Master: 1, Zones: lv.Zones}
 	if lv.Master != nil {
 		d.Master = *lv.Master
-	}
-	if dm.Master != nil {
-		if d.SetBy == nil {
-			d.SetBy = map[string]Setter{}
-		}
-		d.SetBy[""] = *dm.Master
 	}
 	if doc == nil {
 		doc = map[string]json.RawMessage{"schema": json.RawMessage("1"), "layers": json.RawMessage("[]")}

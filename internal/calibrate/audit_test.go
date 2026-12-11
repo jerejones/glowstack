@@ -18,7 +18,7 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 )
 
-// The whole-session audit (review 6, R9). It reads every field of the
+// The whole-session audit. It reads every field of the
 // Manager by reflection and says, for each, how it is checked around a
 // call that must change nothing (a refusal, a late call, a no-op):
 //
@@ -35,8 +35,7 @@ import (
 //     is what would be worked out from the view now (the walk, the places
 //     along each strip it holds, and the config's own figures, by value
 //     against a fresh load, nil only when that load fails).
-//   - excluded: not session state: the app handle, the clock function and
-//     its timers,
+//   - excluded: not session state: the app handle, the clock function,
 //     the locks, the listeners, the run loop's flag, and the per-call
 //     bookkeeping each call resets (checked, wrote, keep).
 //
@@ -45,10 +44,10 @@ var fieldPolicy = map[string]string{
 	"lighting": "value", "target": "value", "plan": "value", "side": "value", "layers": "value", "seq": "value",
 	"message": "value", "previous": "value", "checks": "value", "touched": "value", "wide": "value",
 	"origin": "value", "back": "value", "pass": "value", "photo": "value", "flash": "value", "walk": "value",
-	"steps": "value", "stepN": "value", "lit": "value", "stopped": "value", "done": "value", "doneN": "value", "reloaded": "value",
+	"stepN": "value", "lit": "value", "stopped": "value", "done": "value", "doneN": "value", "reloaded": "value",
 	"view":  "view",
 	"cache": "cache",
-	"app":   "excluded", "now": "excluded", "calls": "excluded", "writing": "excluded", "revoked": "excluded", "walkEnded": "excluded", "callLit": "excluded", "afterStop": "excluded", "litGen": "value", "rev": "value", "pressed": "excluded", "timers": "excluded", "mu": "excluded", "lmu": "excluded", "listeners": "excluded", "writes": "excluded",
+	"app":   "excluded", "now": "excluded", "calls": "excluded", "writing": "excluded", "revoked": "excluded", "walkEnded": "excluded", "callLit": "excluded", "afterStop": "excluded", "litGen": "value", "rev": "value", "mu": "excluded", "lmu": "excluded", "listeners": "excluded",
 	"running": "excluded", "checked": "excluded", "wrote": "excluded", "keep": "excluded",
 }
 
@@ -246,7 +245,7 @@ func (f *fixture) audit() []string {
 	return bad
 }
 
-// The audit sees what the earlier dump didn't (review 6's blind spots):
+// The audit sees what the earlier dump didn't:
 // each field of a saved step and of an open pass, changed alone, changes
 // the whole session; a stale cache, or a view that is not the app's, is
 // found by the audit.
@@ -264,20 +263,14 @@ func TestTheAuditSeesEveryRetainedField(t *testing.T) {
 		return f
 	}
 	probes := map[string]func(m *Manager){
-		"pass.origin":           func(m *Manager) { m.pass.origin += "x" },
-		"pass.before":           func(m *Manager) { m.pass.before = &Target{Kind: KindAnchor, Run: "x"} },
-		"pass.before's run":     func(m *Manager) { t := *m.pass.before; t.Run += "x"; m.pass.before = &t },
-		"pass.corners[0].ctl":   func(m *Manager) { m.pass.corners[0].ctl += "x" },
-		"pass.corners[0].index": func(m *Manager) { m.pass.corners[0].index++ },
-		"pass.order":            func(m *Manager) { m.pass.order = append(m.pass.order, 2) },
-		"steps[0].text":         func(m *Manager) { m.steps[0].text += "x" },
-		"steps[0].target":       func(m *Manager) { tt := *m.steps[0].target; tt.Node += "x"; m.steps[0].target = &tt },
-		"steps[0].before":       func(m *Manager) { m.steps[0].before["x"] = 1 },
-		"steps[0].after, a value": func(m *Manager) {
-			for k := range m.steps[0].after {
-				m.steps[0].after[k] = 7
-			}
-		},
+		"pass.origin":               func(m *Manager) { m.pass.origin += "x" },
+		"pass.before":               func(m *Manager) { m.pass.before = &Target{Kind: KindAnchor, Run: "x"} },
+		"pass.before's run":         func(m *Manager) { t := *m.pass.before; t.Run += "x"; m.pass.before = &t },
+		"pass.corners[0].ctl":       func(m *Manager) { m.pass.corners[0].ctl += "x" },
+		"pass.corners[0].index":     func(m *Manager) { m.pass.corners[0].index++ },
+		"pass.order":                func(m *Manager) { m.pass.order = append(m.pass.order, 2) },
+		"stepN":                     func(m *Manager) { m.stepN++ },
+		"lit.saved":                 func(m *Manager) { m.lit.saved++ },
 		"plan.cursors[0].Hi.Reason": func(m *Manager) { m.plan.cursors[0].Hi.Reason += "x" },
 		"flash, a parameter":        func(m *Manager) { m.flash = &flashSpec{spec: spec{"x", map[string]any{"a": 1}}} },
 		"walk.left, a value":        func(m *Manager) { m.walk.leave("shed-eave") },
@@ -334,7 +327,7 @@ type auditCall struct {
 	do     func(f *fixture, op Op) (State, error)
 }
 
-// The whole session around every call in every state (review 6, R9):
+// The whole session around every call in every state:
 // every public and old-API entry point, in every class of state, made on
 // time, refused at its first deadline check (before anything changes),
 // and refused at its second (after the call has changed the session in
@@ -401,8 +394,6 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 		{"pass", false, func(_ *fixture, op Op) (State, error) { return op.Pass("shed-eave") }},
 		{"pass, a straight strip", false, func(_ *fixture, op Op) (State, error) { return op.Pass("fence-west") }},
 		{"back", false, func(_ *fixture, op Op) (State, error) { return op.Back() }},
-		{"undo", false, func(_ *fixture, op Op) (State, error) { return op.Undo(UndoOptions{}) }},
-		{"undo, confirmed", false, func(_ *fixture, op Op) (State, error) { return op.Undo(UndoOptions{Confirm: true}) }},
 		{"photo", false, func(_ *fixture, op Op) (State, error) { return op.Photo(PhotoOptions{Scope: "everything"}) }},
 		{"photo as it is", false, func(_ *fixture, op Op) (State, error) { return op.Photo(PhotoOptions{}) }},
 		{"photo, the strip", false, func(_ *fixture, op Op) (State, error) {
@@ -478,16 +469,18 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 				f.t.Fatal(err)
 			}
 		}},
-		"a gap":                 {setup: func(f *fixture) { f.ok(ui(f).Start(&gate)) }},
-		"an end":                {setup: func(f *fixture) { f.ok(ui(f).Start(&end)) }},
-		"a link, the old API's": {setup: func(f *fixture) { f.ok(f.m.Select(Target{Kind: KindLink, From: "tower-top", To: "shed-eave-mid"})) }},
-		"an end past its strip, the old API's": {setup: func(f *fixture) {
-			f.ok(f.m.Start(&end))
-			f.ok(f.m.Set(-1, 483))
+		"a gap":  {setup: func(f *fixture) { f.ok(ui(f).Start(&gate)) }},
+		"an end": {setup: func(f *fixture) { f.ok(ui(f).Start(&end)) }},
+		"a link, the old API's": {setup: func(f *fixture) {
+			f.ok(f.m.Wide(cli).Select(Target{Kind: KindLink, From: "tower-top", To: "shed-eave-mid"}))
 		}},
-		"the band view, the old API's": {setup: func(f *fixture) { f.ok(f.m.Start(&Target{Kind: KindBands, Controller: "shed"})) }},
+		"an end past its strip, the old API's": {setup: func(f *fixture) {
+			f.ok(f.m.Wide(cli).Start(&end))
+			f.ok(f.m.Wide(cli).Set(-1, 483))
+		}},
+		"the band view, the old API's": {setup: func(f *fixture) { f.ok(f.m.Wide(cli).Start(&Target{Kind: KindBands, Controller: "shed"})) }},
 		"a dead range, the old API's": {setup: func(f *fixture) {
-			f.ok(f.m.Start(&Target{Kind: KindDead, Controller: "shed", Indices: []int{10, 30}}))
+			f.ok(f.m.Wide(cli).Start(&Target{Kind: KindDead, Controller: "shed", Indices: []int{10, 30}}))
 		}},
 		"photo mode on a strip": {setup: func(f *fixture) {
 			f.ok(ui(f).Start(&eaveMid))
@@ -500,17 +493,17 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 		"stopped": {setup: func(f *fixture) { f.ok(ui(f).Start(&eaveMid)); f.ok(ui(f).Stop()) }},
 		"practice": {practice: true, setup: func(f *fixture) {
 			f.ok(ui(f).Start(&eaveMid))
-			f.ok(f.m.Confirm(ConfirmOptions{})) // a saved step, by the old API
+			f.ok(f.m.Wide(cli).Confirm(ConfirmOptions{})) // a saved step, by the old API
 			f.ok(ui(f).Aim(eaveMid, AimOptions{}))
 		}},
-		"undo in conflict": {setup: func(f *fixture) {
+		"its saved point moved by a reload": {setup: func(f *fixture) {
 			f.ok(ui(f).Start(&sw))
 			f.ok(ui(f).Nudge(-1, 2))
 			f.ok(ui(f).Confirm(ConfirmOptions{}))
 			reloadPoint(f) // another writer moves the point the step saved
 			f.m.State()
 		}},
-		"the whole undo history": {setup: func(f *fixture) {
+		"many steps": {setup: func(f *fixture) {
 			f.ok(ui(f).Start(&eaveMid))
 			for range 11 {
 				f.ok(ui(f).Out(false))
@@ -586,7 +579,6 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 		{"a dead range, the old API's", "pass, a straight strip", onTime},
 		{"a dead range, the old API's", "stop", onTime},
 		{"a dead range, the old API's", "stop", lateFirst},
-		{"a dead range, the old API's", "undo, confirmed", onTime},
 		{"a gap", "back", onTime},
 		{"a gap", "confirm", onTime},
 		{"a gap", "confirm a length", onTime},
@@ -605,7 +597,6 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 		{"a light out", "nudge side 1", onTime},
 		{"a light out", "out", onTime},
 		{"a light out", "set light", onTime},
-		{"a light out", "undo, confirmed", lateFirst},
 		{"a link, the old API's", "dark", lateSecond},
 		{"a link, the old API's", "old confirm and next", onTime},
 		{"a link, the old API's", "old forget", onTime},
@@ -650,14 +641,12 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 		{"practice", "confirm a length", lateFirst},
 		{"practice", "old select bands", onTime},
 		{"practice", "out", onTime},
-		{"practice", "undo, confirmed", onTime},
 		{"stopped", "skip", onTime},
 		{"the band view, the old API's", "old confirm and next", onTime},
 		{"the band view, the old API's", "old forget", onTime},
 		{"the band view, the old API's", "old nudge", onTime},
-		{"the whole undo history", "aim at an end from a corner", onTime},
-		{"the whole undo history", "undo, confirmed", onTime},
-		{"undo in conflict", "undo, confirmed", onTime},
+		{"many steps", "aim at an end from a corner", onTime},
+		{"its saved point moved by a reload", "confirm", onTime},
 		// Calls whose paths the cases above reach through other calls:
 		// each entry point is still made once.
 		{"lighting a corner, a step saved", "aim", lateFirst},
@@ -671,7 +660,6 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 		{"lighting a corner, a step saved", "side 1", lateFirst},
 		{"lighting a corner, a step saved", "start", lateFirst},
 		{"lighting a corner, a step saved", "start elsewhere", lateFirst},
-		{"lighting a corner, a step saved", "undo", lateFirst},
 	}
 	byName := map[string]auditCall{}
 	for _, c := range calls {
@@ -755,7 +743,7 @@ func TestTheWholeSessionAroundEveryCall(t *testing.T) {
 	// End: the old API's own, never refused or late.
 	for name, st := range states {
 		f := build(t, st)
-		f.m.End()
+		f.m.Wide(cli).End()
 		if s := f.m.State(); s.Lighting || s.Target != nil || len(f.app.Stack.ByOwner("calibration")) != 0 {
 			t.Errorf("%s: end left %+v", name, s.Target)
 		}

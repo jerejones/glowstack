@@ -52,15 +52,6 @@ func (r *ring) dropFront(k int) {
 	r.head = (r.head + k) % len(r.buf)
 }
 
-// remove drops entry i, moving the newer ones back by one.
-func (r *ring) remove(i int) {
-	for j := i; j < r.n-1; j++ {
-		*r.at(j) = *r.at(j + 1)
-	}
-	*r.at(r.n - 1) = Entry{}
-	r.n--
-}
-
 // copyTo copies the entries, oldest first, into dst, which has room.
 func (r *ring) copyTo(dst []Entry) {
 	if r.n == 0 {
@@ -78,10 +69,4 @@ func (r *ring) from(i int) []Entry {
 		out[j] = *r.at(i + j)
 	}
 	return out
-}
-
-// set replaces the entries with es, oldest first.
-func (r *ring) set(es []Entry) {
-	r.buf = append([]Entry(nil), es...)
-	r.head, r.n = 0, len(es)
 }

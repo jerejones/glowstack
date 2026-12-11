@@ -176,7 +176,7 @@ func TestPreview(t *testing.T) {
 	}
 }
 
-// TestALongOverrunIsOneTime (FX3a review 1, M3): Late counts the times the
+// TestALongOverrunIsOneTime: Late counts the times the
 // drawing ran over its frame time, not the frame times it lost: one frame
 // that takes ten periods is one, and the ticker carries on a period apart.
 func TestALongOverrunIsOneTime(t *testing.T) {

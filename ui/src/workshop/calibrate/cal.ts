@@ -284,19 +284,10 @@ export function idleLine(s: Session, { here = true, aimed = false, looksOn = nul
   return { lead: lit, rest: `${left} ${when} ${keptLine(st)}` };
 }
 
-/**
- * keptLine says what a lighting that has ended kept (FX5b, WR5), from what the session holds now: saved is worked out
- * from its steps (an Undo made after the stop counts, and a measurement confirmed as it was is held, so kept: review
- * 1, M1), made and undone are counted at the steps. It reads all three and infers nothing from a zero: "undone" only
- * when undone says so, and "Nothing measured is lost" only when nothing was undone.
- */
-export function keptLine(st: Pick<NonNullable<Session['stopped']>, 'saved' | 'made' | 'undone'>): string {
-  const kept = plural(st.saved, 'measurement', 'measurements');
-  if (st.saved > 0) return st.undone > 0 ? `${kept} kept; ${plural(st.undone, 'step was', 'steps were')} undone.` : `${kept} kept; nothing measured is lost.`;
-  if (st.made === 0) return 'Nothing was measured while it was lit.';
-  if (st.undone === 0) return st.made === 1 ? 'The one step made changed nothing.' : `The ${st.made} steps made changed nothing.`;
-  if (st.undone >= st.made) return st.made === 1 ? 'Nothing was kept: the one step made was undone.' : `Nothing was kept: the ${st.made} steps made were undone.`;
-  return `Nothing was kept: ${st.undone} of the ${st.made} steps made ${st.undone === 1 ? 'was' : 'were'} undone.`;
+/** keptLine summarizes how many calibration saves completed during a stopped session. */
+export function keptLine(st: Pick<NonNullable<Session['stopped']>, 'saved'>): string {
+  if (st.saved > 0) return `${plural(st.saved, 'save', 'saves')} completed; nothing saved is lost.`;
+  return 'Nothing was saved while it was lit.';
 }
 
 function lowerGap(name: string): string {
@@ -757,9 +748,8 @@ export function inUnit(words: string, unit: LengthUnit): string {
  * "Earlier, at 9:41 pm: …" (FX3b, WS14), until this lighting's first step takes its place. A corner's line names its
  * strip wherever the strip is not the one on the screen: in the quiet row always, on the start screen and progress by
  * strip, and live once the session is on another strip. The time is the step's own (Done.at), never the wall clock.
- * The Undo's visible word is always "Undo"; what it takes back is its spoken name (undo).
  */
-export function doneLine(s: Session, unit: LengthUnit = 'ft', where: 'point' | 'list' | 'start' = 'point'): { text: string; quiet: boolean; drawn: { lead: string; tail: string } | null; next: string; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
+export function doneLine(s: Session, unit: LengthUnit = 'ft', where: 'point' | 'list' | 'start' = 'point'): { text: string; quiet: boolean; drawn: { lead: string; tail: string } | null; next: string; back: string | null } | null {
   const d = s.done;
   if (!d) return null;
   const quiet = !s.lighting || !!s.photo || !d.lit;
@@ -777,9 +767,6 @@ export function doneLine(s: Session, unit: LengthUnit = 'ft', where: 'point' | '
     // last, so a cut can take only the time (FX6b, WT1). Its whole words (text) stay its spoken name.
     drawn: quiet && (s.lighting || !!s.photo) ? { lead: words.replace(' measured at light ', ' at light '), tail: ` · ${clockTime(d.at)}` } : null,
     next, // what comes next along the strip, the end of text: drawn unbroken (WT8)
-    undo: s.undo ? inUnit(s.undo, unit) : null,
-    undoWords: s.undo ? 'Undo' : null,
-    step: s.undo_step ?? null,
     back: inPass && s.pass?.back ? s.pass.back : null,
   };
 }
@@ -894,7 +881,7 @@ export function clockTime(iso: string | undefined): string {
 }
 
 /** A save on Calibrate's screens (acts.ts): what is being saved, for what a save that was not done says. */
-export type SaveKind = 'corner' | 'end' | 'gap' | 'out' | 'works' | 'config' | 'undo';
+export type SaveKind = 'corner' | 'end' | 'gap' | 'out' | 'works' | 'config';
 
 /** SaveRef is one save as the session would show it done: its point, and the value it saves. */
 export type SaveRef =
@@ -902,8 +889,7 @@ export type SaveRef =
   | { kind: 'end'; run: string; light: number }
   | { kind: 'gap'; from: string; to: string; meters: number }
   | { kind: 'out' | 'works'; controller: string; index: number }
-  | { kind: 'config'; end?: string; from?: string; to?: string }
-  | { kind: 'undo'; step: number };
+  | { kind: 'config'; end?: string; from?: string; to?: string };
 
 /**
  * savedNow reads, from a session as the server holds it, whether one save is done there, and what is set (FX3b review
@@ -945,8 +931,6 @@ export function savedNow(r: SaveRef, s: Session, unit: LengthUnit = 'ft'): { don
       const e = r.end ? strip(r.end)?.end : undefined;
       return e ? { done: e.source !== 'measured', set: `light ${n(e.light)}${e.source === 'measured' ? ', measured' : ', from the config'}` } : { done: false, set: 'as it was' };
     }
-    case 'undo':
-      return { done: (s.undo_step ?? 0) !== r.step, set: (s.undo_step ?? 0) !== r.step ? 'taken back' : 'not taken back' };
   }
 }
 
@@ -967,10 +951,9 @@ export function saveSays(kind: SaveKind, out: Outcome, entered: string, found: {
     out: `recording ${entered} as out`,
     works: `taking back the record that ${entered} is out`,
     config: `going back to the config\u2019s ${entered}`,
-    undo: `the Undo of ${entered}`,
   };
-  const did = kind === 'out' || kind === 'works' || kind === 'undo';
-  const now = (f: { set: string }) => (kind === 'out' || kind === 'works' ? `It is ${f.set}.` : kind === 'undo' ? `The step is ${f.set}.` : `It is set at ${f.set}.`);
+  const did = kind === 'out' || kind === 'works';
+  const now = (f: { set: string }) => (did ? `It is ${f.set}.` : `It is set at ${f.set}.`);
   if (out.kind === 'refused') {
     const why = lowerFirst(out.text.replace(/[.\s]+$/, ''));
     return `${upper(what[kind])} ${did ? 'was not done' : 'was not saved'}: ${why}.${found ? ` ${now(found)}` : ''}`;

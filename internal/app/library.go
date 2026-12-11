@@ -40,7 +40,7 @@ func (a *App) HasDataDir() bool { return a.opts.DataDir != "" }
 // LockData takes the data gate until the returned function is called.
 // Never call it holding stateMu, or on the frame loop.
 func (a *App) LockData() (Held, func()) {
-	a.lockData()
+	a.dataMu.Lock()
 	h := Held{a: a, later: new([]func())}
 	return h, func() {
 		later := *h.later
@@ -129,16 +129,16 @@ func withSections(lib, sections map[string][]byte) map[string][]byte {
 	return out
 }
 
-// Keep writes kept file name (or library section) and then publishes and
-// commits: last (a command's deadline; nil for none) is asked first and a
-// refusal writes nothing; publish (the new value in memory) and commit
-// (marks and undo items, which must not fail; nil for none) run once the
-// file is in place, with the gate still held, and do memory work only.
-func (h Held) Keep(name string, data []byte, last func() error, publish, commit func()) error {
-	return h.keep(map[string][]byte{name: data}, last, publish, commit)
+// Keep writes kept file name (or library section) and then publishes:
+// last (a command's deadline; nil for none) is asked first and a refusal
+// writes nothing; publish (the new value in memory; nil for none) runs
+// once the file is in place, with the gate still held, and does memory
+// work only.
+func (h Held) Keep(name string, data []byte, last func() error, publish func()) error {
+	return h.keep(map[string][]byte{name: data}, last, publish)
 }
 
-func (h Held) keep(files map[string][]byte, last func() error, publish, commit func()) error {
+func (h Held) keep(files map[string][]byte, last func() error, publish func()) error {
 	if last != nil {
 		if err := last(); err != nil {
 			return err
@@ -159,9 +159,6 @@ func (h Held) keep(files map[string][]byte, last func() error, publish, commit f
 	}
 	if publish != nil {
 		publish()
-	}
-	if commit != nil {
-		commit()
 	}
 	return nil
 }
