@@ -10,7 +10,7 @@ import type { Box } from './geometry.ts';
 
 export type Vec = [number, number, number];
 
-/** A camera as the site document gives it (uiapi Camera). */
+/** A camera as the site document gives it. */
 export interface SiteCamera {
   from?: number[] | undefined;
   to?: number[] | undefined;

@@ -38,12 +38,12 @@ control surface.
 - **Area map in YAML.** It maps zones and areas to pixel ranges on each
   controller, including corners, gaps and jumpers, so effects line up and
   move at an even speed.
-- **Web UI.** A web page draws your site, as a 3-D model or as floor
-  plans, with live LED dots. It works on a phone in the yard as well as at a
-  desk: try looks before they reach the lights, build shows, inspect any
-  light, and calibrate. Later, a Home Assistant dashboard.
+- **Web UI.** A web page draws your site as a 3-D model with live LED dots.
+  It works on a phone in the yard as well as at a desk: try looks before they
+  reach the lights, build shows, inspect any light, and calibrate. Later, a
+  Home Assistant dashboard.
 - **Runs as one container.** Deployment is a single static Go binary in a
-  Docker image. Site config (area map, addresses, floor plans) is mounted at
+  Docker image. Site config (area map, addresses, 3-D model) is mounted at
   runtime and never built into the image.
 
 ## Try it
@@ -202,7 +202,7 @@ The image is a static Go binary on `distroless/static` (no shell, so debug
 with `--entrypoint`), running as a non-root user (uid 65532) with
 `glowstack`, `glowctl` and `fakewled` in `/usr/local/bin`. `/config` is your
 site config, mounted read-only and never built in; `/data` is writable and
-holds `state.json`, `anchors.yaml` and saved presets, and must be writable by
+holds `state.json`, `library.yaml` and `anchors.yaml`, and must be writable by
 uid 65532 (or run with `--user`). The entrypoint is
 `glowstack --config /config --data /data` and the default argument is
 `--http :8080`; add `--output=all` (or ids) to send to real controllers. It
@@ -221,8 +221,8 @@ devices. Adding those extra addresses from inside the container needs
 network and leave the container unprivileged. That's the pattern only; the
 addressing is yours to choose.
 
-CI (`.github/workflows/ci.yml`) runs `go vet`, `go test -race` and the license
-header check. `image.yml` publishes a multi-arch (amd64, arm64) image to
+CI (`.github/workflows/ci.yml`) runs `scripts/check.sh` with `python-wled`.
+`image.yml` publishes a multi-arch (amd64, arm64) image to
 `ghcr.io/jerejones/glowstack` on `v*` tags and on pushes to `main`.
 
 ## Requirements (planned)

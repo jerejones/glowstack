@@ -5,14 +5,14 @@
 
 # Every screen of the web UI as a path, for a running instance: each row
 # of the route table (ui/src/app/routes.ts) with real ids, every view,
-# /?tools=off and /device?tools=off, and one unknown path. The sweep and
-# scripts/shots.sh visit these; reviewers hand them to measure.js.
+# /?tools=off and /device?tools=off, and one unknown path. The smoke test
+# and scripts/shots.sh visit these.
 #
 #   scripts/routes.sh URL [--mount /] [--csv]
 #
 #   URL      the server, e.g. http://127.0.0.1:5171 (from scripts/dev.sh)
 #   --mount  where the page is mounted (default /)
-#   --csv    one comma-separated line, for measure.js's --routes
+#   --csv    one comma-separated line
 #
 # Where each id comes from is in ui/tools/routes.ts. Start the server with
 # --busy so the look routes name a look that is on.

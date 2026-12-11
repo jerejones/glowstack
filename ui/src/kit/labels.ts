@@ -9,7 +9,7 @@
 
 import { SETTING_LABELS } from '../api/model.ts';
 
-/** The design's names for the engine's settings, by the setting's own name (the last part of a part's): one dictionary, kept in Go (uiapi.SettingLabels) and written to types.gen.ts, which the engine's words read too. */
+/** The design's names for the engine's settings, by the setting's own name (the last part of a part's). */
 export const LABELS: Readonly<Record<string, string>> = SETTING_LABELS;
 
 /** upperFirst uppercases the first character of s, returning s unchanged if empty. */

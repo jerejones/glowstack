@@ -1813,7 +1813,7 @@ export interface ShowEditRefusal {
   show: string;
 }
 
-/** The design's names for the engine's settings (uiapi.SettingLabels). */
+/** The design's names for the engine's settings. */
 export const SETTING_LABELS: Readonly<Record<string, string>> = {
   "accent": "Second color",
   "at": "Starts at",

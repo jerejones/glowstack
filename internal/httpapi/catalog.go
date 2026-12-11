@@ -107,7 +107,7 @@ type Health struct {
 }
 
 // ControllerStatus is a controller's health, and whether it is marked as
-// switched off on purpose (places.yaml's expected_off).
+// switched off on purpose (library.yaml's places.expected_off).
 type ControllerStatus struct {
 	output.ControllerHealth
 	ExpectedOff bool `json:"expected_off,omitempty"`

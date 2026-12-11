@@ -6,7 +6,7 @@
 // its own id: /shows/{id} for a saved show, and /shows/:new for this
 // screen's new show, the engine's own key for it (decision 32). The two
 // never meet, since a saved show's id begins with a letter or a digit
-// (app.presetID; uiapi's newShow), so a show saved as "New" is /shows/new,
+// (app.presetID), so a show saved as "New" is /shows/new,
 // a saved show like any other, and the creation slot is never mistaken
 // for it. Used by the editor (its trail, nested navigation, Save as) and
 // the studio (its ways in), which does not load the editor's chunk.

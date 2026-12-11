@@ -14,7 +14,7 @@
 #   SITE        a folder under examples/ with config/ (and usually data/);
 #               default examples/fictional-large
 #   --built     no Vite: build the page, embed it and serve it from the
-#               binary at /, as reviewers and measure.js see it
+#               binary at /
 #   --practice  no fake controllers and no output (--output none)
 #   --dark      start with every zone at 0%
 #   --busy      put the site's standard looks on with its busy.sh

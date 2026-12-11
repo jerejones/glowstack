@@ -13,8 +13,7 @@
 //   node tools/routes.ts URL [--mount /] [--csv]
 //
 // URL is the server (http://127.0.0.1:PORT). Paths are printed with the
-// mount in front, one per line, or comma-separated with --csv (for
-// measure.js's --routes).
+// mount in front, one per line, or comma-separated with --csv.
 //
 // Where each id comes from, on a server with the site loaded:
 //
