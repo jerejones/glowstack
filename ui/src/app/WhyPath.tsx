@@ -17,10 +17,9 @@
 
 import { useId, useState } from 'react';
 import { press } from '../api/client.ts';
-import { randomID } from '../api/commands.ts';
-import { settled } from '../api/settle.ts';
-import { store } from '../api/store.ts';
-import type { Why, WhyStep } from '../api/types.gen.ts';
+import { randomID } from '../api/http.ts';
+import { settled } from '../api/client.ts';
+import type { Why, WhyStep } from '../api/model.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
 import { flowTo } from './why.ts';
@@ -73,7 +72,7 @@ function Step({ step, at, first, body, brief }: { step: WhyStep; at: number; fir
     setError(null);
     const group = randomID();
     const presses = raises.map((r) => press('dimmer.set', { zone: r.zone, level: r.to }, { group }));
-    const outs = presses.map((p) => settled(store, p.fire()).outcome);
+    const outs = presses.map((p) => settled(p.fire()).outcome);
     void Promise.all(outs).then((all) => {
       setBusy(false);
       const bad = all.find((out) => out.kind !== 'done');

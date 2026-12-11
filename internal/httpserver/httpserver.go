@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Package httpserver is Glowstack's one HTTP server. Features register
-// their routes on it (the control API under /api/v1/, the web UI at /
-// and /api/ui/v1/), and it runs as an app.Service: it listens on the
+// their routes on it (the control API under /api/v1/, the web UI at /),
+// and it runs as an app.Service: it listens on the
 // --http address and shuts down gracefully when the app stops.
 //
 // Long-lived connections (the web UI's websockets) are hijacked, so

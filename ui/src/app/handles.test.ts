@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addStrip, ARC_POINTS, aroundArc, arrowAt, pathShown, SWITCH_STEPS, switchAt, dropLast, ends, FRONTS, modelOf, nudge, pieceArrow, pinTo, stepNode, routeLabels, routeLine, stripEnds, travelOf, turnAcross, turnBy, turnTo, ACROSS_AT, UPRIGHT_MIN, UPRIGHT_OUT, waveFronts,
+  addStrip, ARC_POINTS, aroundArc, arrowAt, SWITCH_STEPS, switchAt, dropLast, ends, FRONTS, modelOf, nudge, pinTo, stepNode, routeLabels, routeLine, stripEnds, travelOf, turnAcross, turnBy, turnTo, ACROSS_AT, UPRIGHT_MIN, UPRIGHT_OUT, waveFronts,
   type Def, type Lens, type Lights, type Model, type NodeAt, type Vec,
 } from './handles.ts';
 
@@ -224,13 +224,6 @@ test('an Around’s curved arrow: counter-clockwise from where its lap starts, r
   assert.equal(aroundArc({ kind: 'around', at: { node: 'hidden', at: null }, lap: 10, angle: 0 }, null), null);
 });
 
-test('a roofline piece’s arrow: at its middle, the way the pattern moves, only when long enough on the screen and not lit together', () => {
-  assert.deepEqual(pieceArrow([0, 0, 0], [6, 0, 0], true, lens()), { x: 230, y: 200, deg: 0 });
-  assert.equal(pieceArrow([6, 0, 0], [0, 0, 0], true, lens())?.deg, 180, 'the other way');
-  assert.equal(pieceArrow([0, 0, 0], [3, 0, 0], true, lens()), null, '30 px on the screen: too short');
-  assert.equal(pieceArrow([0, 0, 0], [6, 0, 0], false, lens()), null, 'reached all at once: no arrow');
-});
-
 test('a route’s numbers: points at one place share one label, every step in order; a closed route is drawn closed', () => {
   const at = (x: number, y: number) => ({ x, y, visible: true });
   // A four-point walk repeated: steps 1 and 5 at one corner, and so on; a point not in view left out.
@@ -269,15 +262,6 @@ test('review 4, S1: the upright switch stands whole in the picture, on its arrow
   // An arrow off the picture, if only just: no switch, not one standing for an arrow nobody sees.
   assert.equal(switchAt([20.01, 0, 10], [20.01, 0, 0], side, frame, inset), null);
   assert.equal(switchAt(tail, head, side, { w: 80, h: 400 }, inset), null, 'a picture too narrow for it');
-});
-
-test('review 4, S2: a path is drawn only for the definition shown, in the generation shown', () => {
-  const got = { key: '{"origin":"a"}', path: { gen: 4, pieces: [] } };
-  assert.equal(pathShown(got, '{"origin":"a"}', 4), got.path);
-  assert.equal(pathShown(got, '{"origin":"a"}', 5), null, 'answered before a reload');
-  assert.equal(pathShown(got, '{"origin":"a"}', 3), null, 'answered after a reload the screen has not read');
-  assert.equal(pathShown(got, '{"origin":"b"}', 4), null, 'another definition');
-  assert.equal(pathShown(null, '{"origin":"a"}', 4), null);
 });
 
 test('FX2b, SB3: in the studio an upright sweep is drawn on the lights its look covers, and one drag of its grip lays it across the ground', () => {

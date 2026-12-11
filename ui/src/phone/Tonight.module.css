@@ -418,11 +418,6 @@
   padding-top: var(--space-6);
 }
 
-/* "{Source} · just now", under the name, for one minute. */
-.tagLine {
-  margin: calc(var(--space-4) * -1) 0 0;
-}
-
 /* The one amber line in place of the place: it opens the light path. */
 .amber {
   display: flex;
@@ -493,16 +488,6 @@
 .unwired {
   border-style: dashed;
   border-color: var(--line2); /* not text: the dashed edge of a look on strips not wired yet */
-}
-
-.linePulse {
-  animation: linePulse var(--dur-pulse) var(--ease-out) 1;
-}
-
-@keyframes linePulse {
-  40% {
-    background: var(--s3);
-  }
 }
 
 .lineLeaving {

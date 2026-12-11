@@ -38,16 +38,14 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { apiURL, pageAPIBase } from '../api/base.ts';
-import type { Values } from '../api/sender.ts';
-import type { TravelPath } from '../api/types.gen.ts';
+import type { Values } from '../api/drag.ts';
 import type { StageAPI } from './HouseStage.tsx';
 import { defined, Guarded, useGated } from '../kit/control.tsx';
 import type { Point as ClientPoint } from '../kit/arbiter.ts';
 import { usePointerDrag } from '../kit/usePointerDrag.ts';
 import { SettingValue, type HeldSetting, type Phase } from '../kit/useSetting.ts';
 import {
-  addStrip, aroundArc, arrowAt, pathShown, switchAt, type AskedPath, type SwitchPlace, boundsOf, directionWords, HANDLE_WORDS as WORDS, pieceArrow, routeLabels, routeLine, waveFronts, modelOf, nearestNode, NUDGE, NUDGE_BIG, nudge, pinTo, stepNode, stripEnds,
+  addStrip, aroundArc, arrowAt, switchAt, type SwitchPlace, boundsOf, directionWords, HANDLE_WORDS as WORDS, routeLabels, routeLine, waveFronts, modelOf, nearestNode, NUDGE, NUDGE_BIG, nudge, pinTo, stepNode, stripEnds,
   AT_PLACE, nearestLight, TURN_BIG, TURN_STEP, headingDef, turnAcross, turnBy, verticalDef, withCenter, withOrigin, type Def, type Spans, type Lens, type Lights, type Model, type NodeAt, type Point, type Vec,
 } from './handles.ts';
 import { homeLength } from '../kit/units.ts';
@@ -71,10 +69,6 @@ export interface HandlesProps {
   disabled: string | null;
   /** The look's speed in words ("2 m/s"), for the label beside the handle; null when it has none. */
   speed: string | null;
-  /** The site generation shown: a path solved in another is not drawn (review 4, S2). */
-  gen: number;
-  /** Whether a roofline's path is drawn as its cue (the studio's); Travel paths draws the Travel view's picture in its place (W6b). */
-  cue?: boolean;
   /** Whether the handle's words are written beside it (the studio's); Travel paths says them in its key and panel (W6b). */
   labels?: boolean;
   /** The lights the look's place covers (Where.spans): an upright arrow is drawn on them (FX2b, SB3). */
@@ -102,7 +96,7 @@ export function Handles({ el, ...props }: HandlesProps): ReactNode {
   return createPortal(<Layer el={el} {...props} />, el);
 }
 
-function Layer({ el, stage, def, nodes, set, disabled, speed, gen, cue = true, labels = true, covers = null, placeOf = null, onLabelClick }: HandlesProps) {
+function Layer({ el, stage, def, nodes, set, disabled, speed, labels = true, covers = null, placeOf = null, onLabelClick }: HandlesProps) {
   useMoves(stage);
   // A try-on's travel: this screen's own (none); a look's on the house, by its name (review 2, B1).
   const mappingThings = useValueThings('mapping');
@@ -115,7 +109,7 @@ function Layer({ el, stage, def, nodes, set, disabled, speed, gen, cue = true, l
   const lens: Sized = { project: (p) => stage.project(p), unproject: (x, y, onto) => stage.unproject(x, y, onto), w: el.clientWidth, h: el.clientHeight, back: () => stage.resetView() };
   return (
     <SettingValue server={def} send={(v: Def, phase: Phase) => set({ mapping: v }, phase)} inert={disabled !== null} things={mappingThings}>
-      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} cue={cue} labels={labels} covers={covers} placeOf={placeOf} onLabelClick={onLabelClick} />}
+      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} labels={labels} covers={covers} placeOf={placeOf} onLabelClick={onLabelClick} />}
     </SettingValue>
   );
 }
@@ -129,8 +123,6 @@ interface DrawnProps {
   stage: StageAPI;
   disabled: string | null;
   speed: string | null;
-  gen: number;
-  cue: boolean;
   labels: boolean;
   covers: Spans | null;
   placeOf: ((strip: number) => string | null) | null;
@@ -139,7 +131,7 @@ interface DrawnProps {
 
 const xy = (s: { x: number; y: number }) => `${s.x.toFixed(1)},${s.y.toFixed(1)}`;
 
-function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue, labels, covers, placeOf, onLabelClick }: DrawnProps) {
+function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, labels, covers, placeOf, onLabelClick }: DrawnProps) {
   const words = directionWords(model);
   const label = speed ? `${words.forward} · ${speed}` : words.forward;
   // A tap on a strip adds it to a route (the design's "click strips in order").
@@ -158,7 +150,6 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue
       const start = model.start;
       return (
         <>
-          {cue && <RooflinePath def={h.value} lens={lens} gen={gen} />}
           <Grip
             h={h}
             at={start?.at ?? null}
@@ -389,51 +380,6 @@ function Arc({ points, lens }: { points: Vec[] | null; lens: Sized }) {
         </marker>
       </defs>
       <polyline points={pts.map(xy).join(' ')} className={styles.line} markerEnd="url(#travel-archead)" data-arc />
-    </svg>
-  );
-}
-
-/**
- * A path along the roofline (the design's "the path, with arrows along it ... gaps the pattern crosses in step drawn
- * as dashed bridges"): the server solves the definition shown (GET travels/path), saved or moved here, and this draws
- * each piece of strip it reaches, with an arrow where the piece is long enough (handles.ts, pieceArrow), and each gap
- * as a dashed bridge. An answer for a definition no longer shown is dropped.
- */
-function RooflinePath({ def, lens, gen }: { def: Def; lens: Sized; gen: number }) {
-  const key = JSON.stringify(def);
-  const [got, setGot] = useState<(AskedPath & { path: TravelPath }) | null>(null);
-  useEffect(() => {
-    // A definition superseded, or a reload, ends the request still out (review 4, N1): only the newest is read.
-    const stop = new AbortController();
-    void fetch(apiURL(pageAPIBase(document), `travels/path?def=${encodeURIComponent(key)}`), { signal: stop.signal })
-      .then((r) => (r.ok ? (r.json() as Promise<TravelPath>) : null))
-      .then((path) => {
-        if (!stop.signal.aborted && path) setGot({ key, path });
-      })
-      .catch(() => undefined);
-    return () => stop.abort();
-  }, [key, gen]);
-  const path = pathShown(got, key, gen);
-  if (!path) return null;
-  const v = (p: { x: number; y: number; z: number }): Vec => [p.x, p.y, p.z];
-  return (
-    <svg className={styles.ink} aria-hidden="true">
-      {(path.pieces ?? []).map((pc, i) => {
-        const a = lens.project(v(pc.from));
-        const b = lens.project(v(pc.to));
-        const arrow = pieceArrow(v(pc.from), v(pc.to), pc.rises, lens);
-        return (
-          <g key={i}>
-            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={styles.pathLine} />
-            {arrow && <path d="M -6 -5 L 4 0 L -6 5" transform={`translate(${arrow.x.toFixed(1)} ${arrow.y.toFixed(1)}) rotate(${arrow.deg.toFixed(1)})`} className={styles.chevron} data-path-arrow />}
-          </g>
-        );
-      })}
-      {(path.gaps ?? []).map((gp, i) => {
-        const a = lens.project(v(gp.from));
-        const b = lens.project(v(gp.to));
-        return <line key={`g${i}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={styles.bridge} data-gap />;
-      })}
     </svg>
   );
 }

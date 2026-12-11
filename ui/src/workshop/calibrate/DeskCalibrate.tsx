@@ -22,11 +22,9 @@ import { navigate } from '../../app/router.ts';
 import { useSite } from '../../app/useSite.ts';
 import type { Match } from '../../app/routes.ts';
 import { Button } from '../../kit/Button.tsx';
-import { Icon } from '../../kit/Icon.tsx';
-import { useConnection } from '../../api/useTopic.ts';
 import { Subject } from '../../kit/subject.ts';
 import { fromOf, pointKey, targetOf } from './acts.ts';
-import { askedOf, othersOn, counts, header, idleLine, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
+import { askedOf, counts, header, idleLine, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
 import { screenKey, StartButton, useHeadingOnChange } from './Calibrate.tsx';
 import { Answers, DoneLine, GapControls, Locator, PassOpen, Photo, PointControls, Problems, Progress, useOutcome } from './Parts.tsx';
 import { useSessionActs } from './acts.ts';
@@ -195,8 +193,6 @@ export default function DeskCalibrate({ title, match }: { title: string; match: 
   const { s, practice } = useCal();
   const site = useSite();
   const now = useNow(!!s?.stops_at);
-  // Who else is on it (W8): the other screens whose press changed the session in the last ten minutes (N2).
-  const chip = othersOn(s?.screens, useConnection().screen);
   const [light, setLight] = useState<number | null>(null);
   // A strip clicked on the picture opens its corners in the list under it (W8; review 1, S4): it sends nothing.
   const [picked, setPicked] = useState<string | null>(match.route.name === 'calibrate-strips' ? (match.query.strip ?? null) : null);
@@ -217,15 +213,9 @@ export default function DeskCalibrate({ title, match }: { title: string; match: 
       <SideList current="calibrate" />
       <div className={desk.page}>
         {/* The Workshop's one page header at a desk (FX3a, WS52): the name, then one line of what the page is for. Its
-            total is the count over progress by strip, with its ring, so it is not said twice. The chip stays at its right. */}
+            total is the count over progress by strip, with its ring, so it is not said twice. */}
         <div className={desk.top}>
           <PageHeader title={title} says="Move the mark onto the real corner while someone watches the house." />
-          {chip && (
-            <p className={cx(text.m, desk.chip)} data-others aria-label={`${chip}, pressed in this session in the last ten minutes`}>
-              <Icon name="screens" size={18} />
-              {chip}
-            </p>
-          )}
         </div>
         {!s ? (
           <p className={cx(text.b, styles.says)}>Reading the session…</p>

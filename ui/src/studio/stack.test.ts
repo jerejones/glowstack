@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { HouseLook, Site, TryOn, TryOnLook } from '../api/types.gen.ts';
+import type { HouseLook, Site, TryOn, TryOnLook } from '../api/model.ts';
 import { cellForm, cellsOf, hiddenRows, keyOnOneLine, keyRow, mostOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, placeFor, seenThrough, sheerOf } from './stack.ts';
 
 // A small fictional site: two zones (shed, porch), five strips, one place

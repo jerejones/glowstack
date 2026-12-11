@@ -11,7 +11,7 @@
 // corners has no marks and is drawn as estimated; a strip not wired yet is
 // its dashed hairline. Pure (measured.test.ts).
 
-import type { CornerInfo, Site, StripProgress } from '../../api/types.gen.ts';
+import type { CornerInfo, Site, StripProgress } from '../../api/model.ts';
 import type { RGB } from './path.ts';
 
 const n = (x: number) => x.toLocaleString('en-US');

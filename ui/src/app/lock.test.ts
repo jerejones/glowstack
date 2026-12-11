@@ -11,8 +11,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CONFIRM_MS, NOT_SENT, createCommands, type Outcome } from '../api/commands.ts';
-import type { Sender, Values } from '../api/sender.ts';
+import { CONFIRM_MS, NOT_SENT, type Outcome } from '../api/http.ts';
+import type { Sender, Values } from '../api/drag.ts';
 import type { Phase } from '../kit/setting.ts';
 import { guarded } from './tryEdit.ts';
 import { definite, ending, lockedFor, lockReason, setLockClock } from './lock.ts';
@@ -124,29 +124,4 @@ test('the rule: a Put on unanswered says so first; an end unanswered, its own wo
   assert.equal(lockReason(true, 2), WORDS.waitForIt);
   assert.equal(lockReason(false, 1), WORDS.waitForEnd);
   assert.equal(lockReason(false, 0), null);
-});
-
-// Review 6's probe (its schedule, on the real createCommands, ending, lockedFor and guarded), on the injected clock so
-// nothing real is left pending (decision 22), and carried on through the deadline.
-test("the reviewer's schedule on this clock: the real commands, clear's fetch rejected at once, the confirm timer never fired; held, then free at the deadline", async () => {
-  let reject!: (e: Error) => void;
-  const commands = createCommands({
-    base: 'http://example.test/api/ui/v1/', storage: null,
-    stamp: () => ({ n: 1, at: 100, ago: 0 }), session: () => ({ session: 's', epoch: 1, boot: 'b' }),
-    fetch: () => new Promise((_ok, fail) => { reject = fail; }),
-    setTimeout: () => 0, clearTimeout: () => {}, now: () => t,
-  });
-  const pressed = t;
-  const outcome = ending(commands.send('tryon.clear', {}).outcome);
-  assert.notEqual(lockedFor(), null);
-  await advance(2);
-  reject(new Error('proxy connection reset while its upstream request remains queued'));
-  assert.deepEqual(await outcome, { kind: 'unconfirmed', pressed });
-  await settle();
-  assert.deepEqual(tried().sent, [[{ brightness: 0.4 }, 'cancel']], 'held inside the window');
-  await advance(pressed + CONFIRM_MS - 1 - t);
-  assert.deepEqual(tried().sent, [[{ brightness: 0.4 }, 'cancel']], 'held 1 ms before the deadline');
-  await advance(1);
-  assert.equal(lockedFor(), null);
-  assert.deepEqual(tried().sent, [[{ brightness: 0.4 }, true]], 'it goes once the end can no longer be admitted');
 });

@@ -51,7 +51,7 @@
 // one with.
 
 import { IDLE, shown, step, type Held } from './heldValue.ts';
-import { under, type Lease, type Phase, type SendMeta } from '../api/sender.ts';
+import { under, type Lease, type Phase, type SendMeta } from '../api/drag.ts';
 
 export type { Phase, SendMeta };
 

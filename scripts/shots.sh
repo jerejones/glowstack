@@ -84,8 +84,12 @@ shoot() {
   fi
   npm --prefix "$clone/ui" run --silent build -- --logLevel warn
   (cd "$clone" && go build -o "$tmp/glowstack" ./cmd/glowstack && go build -o "$tmp/glowctl" ./cmd/glowctl)
-  # Where that commit serves the page: /v2/ before the cutover.
-  mount=$(sed -nE 's/.*PagePath += "(.*)".*/\1/p' "$clone/internal/uiapi/uiapi.go")
+  # Where that commit serves the page: internal/uiapi's PagePath (/v2/)
+  # before the cutover, / once internal/httpapi/static.go serves it.
+  mount=/
+  if [[ -f $clone/internal/uiapi/uiapi.go ]]; then
+    mount=$(sed -nE 's/.*PagePath += "(.*)".*/\1/p' "$clone/internal/uiapi/uiapi.go")
+  fi
   safe_rm_out "$out"
   node "$cli" take "$out" --bin "$tmp/glowstack" --ctl "$tmp/glowctl" \
     --site "$clone/examples/fictional-large" --mount "${mount:-/}" --label "$(git -C "$root" log -1 --format='%h %s' "$sha")"

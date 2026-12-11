@@ -7,7 +7,7 @@
 #           -p 8080:8080 glowstack:dev
 # See the "Container" section of README.md for ports, privileges and networks.
 
-# The web UI's front end. Vite writes it into internal/uiapi/static/app,
+# The web UI's front end. Vite writes it into internal/httpapi/static/app,
 # which the Go build below embeds. Dependencies are installed first, from
 # the lockfile alone, so they stay cached until it changes.
 FROM node:22 AS ui
@@ -22,7 +22,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-COPY --from=ui /src/internal/uiapi/static/app ./internal/uiapi/static/app
+COPY --from=ui /src/internal/httpapi/static/app ./internal/httpapi/static/app
 # Static binaries: no libc in the runtime image. -trimpath and -s -w keep them
 # reproducible and small.
 ENV CGO_ENABLED=0

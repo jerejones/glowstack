@@ -12,7 +12,7 @@
 // look tried on there), so a set made at a desk goes on exactly that set
 // from a phone too. Pure, so node --test runs it (placeAddress.test.ts).
 
-import type { Site } from '../api/types.gen.ts';
+import type { Site } from '../api/model.ts';
 import { lookupOf, whereOf } from './placeSet.ts';
 import { placeLine } from './placeLine.ts';
 

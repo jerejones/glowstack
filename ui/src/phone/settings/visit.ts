@@ -9,7 +9,7 @@
 // screen of the visit to the moment the screen is on none of them; coming
 // back is a new visit and a new step. Pure, so node --test runs it.
 
-import { randomID } from '../../api/commands.ts';
+import { randomID } from '../../api/http.ts';
 
 let visit: { look: string; group: string } | null = null;
 

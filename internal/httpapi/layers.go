@@ -32,6 +32,9 @@ type Layer struct {
 	Expires *time.Time `json:"expires,omitempty"`
 	// Occlusion is how much of the layer the layers above it hide.
 	Occlusion Occlusion `json:"occlusion"`
+	// Pitch is the meters between lights the engine resolves the layer's
+	// lengths at (its place's most common pitch); 0 when it can't resolve.
+	Pitch float64 `json:"pitch"`
 }
 
 // Request fields for push and edit, besides the common parameters (travel,
@@ -82,6 +85,9 @@ func (api *API) layers(s *stack.Stack) []Layer {
 func (api *API) toLayer(l stack.Layer, pos int) Layer {
 	l = api.app.Shown(l)
 	out := Layer{Layer: l, Position: pos, Occlusion: api.occ.of(l.ID)}
+	if L, err := api.app.Current().Engine.Inspect(&l); err == nil {
+		out.Pitch = L.Pitch
+	}
 	if t, ok := l.Lifetime.Expires(l.Created); ok {
 		out.Expires = &t
 	}

@@ -12,7 +12,7 @@
 
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { Button } from 'react-aria-components';
-import type { Site } from '../../api/types.gen.ts';
+import type { Site } from '../../api/model.ts';
 import { TextField } from '../../kit/TextField.tsx';
 import { FIND, findStrips } from './find.ts';
 import styles from './Views.module.css';

@@ -22,7 +22,7 @@
 
 import { useState } from 'react';
 import { act } from '../api/client.ts';
-import type { Site } from '../api/types.gen.ts';
+import type { Site } from '../api/model.ts';
 import type { StageAPI } from '../app/HouseStage.tsx';
 import { Button } from '../kit/Button.tsx';
 import { useSubjectOf } from '../kit/subject.ts';
@@ -245,7 +245,7 @@ export function PanelTravel({ site, lookName, speed, values, effective, tried, s
       {onHouse && def && isPath(def) && house.el && house.stage && (
         // Under the panel's subject (another look is another panel, decision 31); another kind of travel is another
         // handle, remounted.
-        <Handles key={kind} el={house.el} stage={house.stage} def={def} nodes={site.nodes ?? []} set={set} disabled={disabled} speed={speed} gen={site.gen} covers={covers} placeOf={(k) => { const p = placeFor(site, k); return p ? (site.places ?? []).find((x) => x.id === p)?.name ?? null : null; }} onLabelClick={() => studio.toTravels()} />
+        <Handles key={kind} el={house.el} stage={house.stage} def={def} nodes={site.nodes ?? []} set={set} disabled={disabled} speed={speed} covers={covers} placeOf={(k) => { const p = placeFor(site, k); return p ? (site.places ?? []).find((x) => x.id === p)?.name ?? null : null; }} onLabelClick={() => studio.toTravels()} />
       )}
     </div>
   );

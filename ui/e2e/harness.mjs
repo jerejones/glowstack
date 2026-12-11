@@ -113,7 +113,7 @@ export const ASK_AGAIN_MS = 1000;
  * outstanding is what a page has asked for and not yet been answered, oldest first, each with what tells a server
  * that never answered from a page that never got or never read the answer (T-site): whether the answer's headers
  * came, whether a route of the test's holds it, and, for a GET no route holds, what the server answers to the same
- * URL asked now from this process (bounded by ASK_AGAIN_MS): "GET /api/ui/v1/site?gen=4 (19.8 s; no headers; no
+ * URL asked now from this process (bounded by ASK_AGAIN_MS): "GET /api/v1/site?gen=4 (19.8 s; no headers; no
  * route of the test's holds it; the server has not logged it unanswered (…); asked again now, the server answers
  * 200 in 4 ms)". The server's own line (serverSaid) says whether it has the request: one it has and
  * has not answered is the server's fault; one it never logged, with no headers at the page and no route holding it,
@@ -476,15 +476,6 @@ export async function startGlowstack(site = SITE, opts = {}) {
     child.kill('SIGUSR1');
     return logged(child.stderr, () => log, 'controllers checked now', seen);
   };
-  // toggleSampling stops the page's asks for a sample of what is sent, or starts them again (SIGUSR2, honoured only
-  // with --loopback, as here: FX3a review 2, M4), and resolves once Glowstack says it did. Nothing sent changes, and
-  // the house stays as it is. The wait is the caller's to bound (within).
-  const toggleSampling = () => {
-    if (!fake) throw new Error('toggleSampling: started without fakes (Glowstack honours the ask only with --loopback)');
-    const seen = count(() => log, 'sampling stopped or started');
-    child.kill('SIGUSR2');
-    return logged(child.stderr, () => log, 'sampling stopped or started', seen);
-  };
   serverLogs.set(new URL(url).origin, () => log);
   // setClock moves the server's clock (started with clock) to an instant and resolves once Glowstack says it has: its
   // pending timers (the schedule's, Calibrate's) are armed again for the new time, and the schedule's topic is sent
@@ -500,7 +491,7 @@ export async function startGlowstack(site = SITE, opts = {}) {
     child.stdin.write(`clock ${new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z')}\n`);
     return logged(child.stderr, () => log, 'msg="clock set"', seen);
   };
-  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled: devices, stopFakes, checkControllers, toggleSampling, setClock };
+  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled: devices, stopFakes, checkControllers, setClock };
 }
 
 /**

@@ -30,8 +30,8 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 import { followSave } from '../api/client.ts';
-import type { Sent } from '../api/commands.ts';
-import { idOf, type Known } from '../api/known.ts';
+import type { Sent } from '../api/http.ts';
+import { idOf, type Known } from '../api/client.ts';
 import { makes, notKnown, saveWords, type SaveAction } from './saveWords.ts';
 
 /** What a key's save is: which press is busy (null for none), its words (null for nothing), and its draft's token. */

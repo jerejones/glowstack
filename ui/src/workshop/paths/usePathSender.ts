@@ -13,8 +13,8 @@
 
 import { useLayoutEffect, useReducer, useState } from 'react';
 import { pressAct } from '../../api/client.ts';
-import type { Outcome } from '../../api/commands.ts';
-import { createSender, type Values } from '../../api/sender.ts';
+import type { Outcome } from '../../api/http.ts';
+import { createSender, type Values } from '../../api/drag.ts';
 import { lockedFor } from '../../app/lock.ts';
 import type { Phase } from '../../kit/useSetting.ts';
 import { useSubjectOf } from '../../kit/subject.ts';

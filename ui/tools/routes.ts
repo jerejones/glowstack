@@ -25,7 +25,7 @@
 //                         on, which is the "that look has ended" screen
 //   ?look=                the saved look with the longest name (/api/v1/presets);
 //                         with none, the query path is left out
-//   :show                 the first show (/api/v1/effects); with none, an id
+//   :show                 the first show (/api/v1/shows); with none, an id
 //                         that is not a show
 //   (names)               an entry with no name, or an empty one, is called
 //                         by its id, as the app calls it
@@ -39,6 +39,8 @@
 // Beside the table's rows: /?tools=off and /device?tools=off (the hidden
 // owner tools, decision O1), and one unknown path (the not-found screen).
 
+import { adaptSite } from '../src/api/site.ts';
+import type { LibTravel, Site as Wire } from '../src/api/types.gen.ts';
 import { ROUTES, TILE_NAMES, VIEWS, fill, type Route } from '../src/app/routes.ts';
 
 /** What the lister reads from a running instance, every name already filled in (normalize). */
@@ -173,7 +175,7 @@ export interface Raw {
   site: { places?: Named[] | null; strips?: (Named & { first?: number })[] | null; everything?: string | null; controllers?: { id: string; unassigned?: boolean; strips?: number[] | null }[] | null };
   layers: { layers?: { id: string; preset?: string | null }[] | null };
   presets: { presets?: Named[] | null };
-  effects: { effects?: (Named & { show?: boolean })[] | null };
+  shows: Named[] | null;
 }
 
 /** lightOfLongest is the lowest-numbered light on the strip with the longest name, when the site says it. */
@@ -201,7 +203,7 @@ export function normalize(raw: Raw): Sources {
     strips: (raw.site.strips ?? []).map(shown),
     looks: (raw.layers.layers ?? []).map((l) => ({ id: l.id, name: (l.preset && names.get(l.preset)) || l.id })),
     saved: presets,
-    shows: (raw.effects.effects ?? []).filter((e) => e.show).map(shown),
+    shows: (raw.shows ?? []).map(shown),
     ...lightOfLongest(raw.site.strips ?? []),
     ...(raw.site.everything ? { everything: raw.site.everything } : {}),
     ...mostStrips(raw.site.controllers ?? []),
@@ -216,13 +218,16 @@ async function get<T>(base: string, path: string): Promise<T> {
 
 /** sources reads what concretePaths needs from a running instance. */
 export async function sources(base: string): Promise<Sources> {
-  const [site, layers, presets, effects] = await Promise.all([
-    get<Raw['site']>(base, '/api/ui/v1/site'),
+  const [wire, travels, layers, presets, shows] = await Promise.all([
+    get<Wire>(base, '/api/v1/site'),
+    get<LibTravel[]>(base, '/api/v1/travels'),
     get<Raw['layers']>(base, '/api/v1/layers'),
     get<Raw['presets']>(base, '/api/v1/presets'),
-    get<Raw['effects']>(base, '/api/v1/effects'),
+    get<Raw['shows']>(base, '/api/v1/shows'),
   ]);
-  return normalize({ site, layers, presets, effects });
+  // The site as the app reads it (places, the whole house), never re-derived here.
+  const site = adaptSite(wire, travels);
+  return normalize({ site, layers, presets, shows });
 }
 
 /** listRoutes is every path for a running instance, with the mount in front ("/looks"). */

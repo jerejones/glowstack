@@ -21,7 +21,7 @@
 // they go to the house when the drag ends (releaseOnly, review 1 of WP5);
 // every other one goes as it moves.
 
-import type { Setting } from '../api/types.gen.ts';
+import type { Setting } from '../api/model.ts';
 import type { Adapter, Effect } from '../kit/press.ts';
 import { read, releaseOnly, rowFor, scale, speedAt, speedPos, speedScale, type Row } from '../kit/settings.ts';
 import { speedWords } from '../kit/units.ts';

@@ -37,6 +37,8 @@
 // house's order is the one named (W5a's rule for ties, ends below).
 
 import { humanize } from '../kit/labels.ts';
+import { axisDirection, type Def, degrees, directionWords, kindOf, meters, type NodeAt, type Point, pointOf, unit, type Vec, wrap } from '../api/travelDef.ts';
+export { axisDirection, type Def, degrees, directionWords, kindOf, meters, type NodeAt, type Point, pointOf, type Vec, wrap };
 
 /** Labels and spoken words for travel handles on the house (app/Handles.tsx). */
 export const HANDLE_WORDS = {
@@ -58,8 +60,6 @@ export const HANDLE_WORDS = {
   nearPlace: (place: string, far: string) => `Near ${place}, ${far} away`,
   notPlaced: 'Not placed on the house',
 } as const;
-
-export type Vec = readonly [number, number, number];
 
 /** A point on the canvas, in CSS pixels from its top left; visible when in front of the camera and inside the canvas. */
 export interface Screen {
@@ -83,33 +83,6 @@ export interface Lights {
 }
 
 /** A node of the layout (Site.nodes). */
-export interface NodeAt {
-  id: string;
-  at: { x: number; y: number; z: number } | null;
-}
-
-/** A travel's definition: a mappings.yaml entry's fields (Travel.def), without its id; the ones a handle reads by name. */
-export interface Def {
-  readonly kind?: unknown;
-  readonly origin?: unknown;
-  readonly angle?: unknown;
-  readonly direction?: unknown;
-  readonly from?: unknown;
-  readonly to?: unknown;
-  readonly center?: unknown;
-  readonly horizontal?: unknown;
-  readonly lap?: unknown;
-  readonly points?: unknown;
-  readonly closed?: unknown;
-  readonly [field: string]: unknown;
-}
-
-/** A point a handle draws: a node of the layout (its id), or a point given in meters (node ""); at is null when not known. */
-export interface Point {
-  node: string;
-  at: Vec | null;
-}
-
 export type Model =
   | { kind: 'none' }
   | { kind: 'path'; start: Point | null }
@@ -138,49 +111,6 @@ export interface Bounds {
 
 const BUILT_IN = new Set(['local', 'index', 'plan']);
 
-/** kindOf is a definition's kind, as the loader reads it: its kind, else a flow when it has an origin. */
-export function kindOf(def: Def): string {
-  const k = def.kind;
-  if (typeof k === 'string' && k !== '') return k;
-  return def.origin !== undefined ? 'flow' : '';
-}
-
-/** A length as a definition writes it ("3 m", "30 cm", 3), in meters; null for anything else. */
-export function meters(v: unknown): number | null {
-  if (typeof v === 'number' && Number.isFinite(v)) return v;
-  if (typeof v !== 'string') return null;
-  const m = /^\s*(-?[\d.]+)\s*(m|cm|mm|ft|in)?\s*$/.exec(v);
-  if (!m) return null;
-  const n = Number(m[1]);
-  const scale = { m: 1, cm: 0.01, mm: 0.001, ft: 0.3048, in: 0.0254 }[(m[2] ?? 'm') as 'm'];
-  return Number.isFinite(n) ? n * scale : null;
-}
-
-/** An angle as a definition writes it ("90 deg", "1.5 rad", "0.25 turn", 0), in degrees; null for anything else. */
-export function degrees(v: unknown): number | null {
-  if (v === 0) return 0;
-  if (typeof v !== 'string') return null;
-  const m = /^\s*(-?[\d.]+)\s*(deg|°|rad|turn)\s*$/.exec(v);
-  if (!m) return null;
-  const n = Number(m[1]);
-  if (!Number.isFinite(n)) return null;
-  return m[2] === 'rad' ? (n * 180) / Math.PI : m[2] === 'turn' ? n * 360 : n;
-}
-
-/** pointOf reads a point a definition names: a node's id, or [x, y] or [x, y, z] in meters (a point without z is at the ground, z 0). */
-export function pointOf(v: unknown, nodes: readonly NodeAt[]): Point | null {
-  if (typeof v === 'string') {
-    const n = nodes.find((x) => x.id === v);
-    return { node: v, at: n?.at ? [n.at.x, n.at.y, n.at.z] : null };
-  }
-  if (Array.isArray(v) && (v.length === 2 || v.length === 3)) {
-    const xs = v.map(meters);
-    if (xs.some((x) => x === null)) return null;
-    return { node: '', at: [xs[0] as number, xs[1] as number, (xs[2] ?? 0) as number] };
-  }
-  return null;
-}
-
 /** Light index ranges, each inclusive (Where.spans): the lights a look's place covers. */
 export type Spans = readonly (readonly [number, number])[];
 
@@ -202,23 +132,6 @@ export function boundsOf(lights: Lights, spans?: Spans | null): Bounds | null {
     z1 = Math.max(z1, z);
   }
   return x0 === Infinity ? null : { min: [x0, y0, z0], max: [x1, y1, z1] };
-}
-
-const unit = (v: Vec): Vec | null => {
-  const n = Math.hypot(v[0], v[1], v[2]);
-  return n > 1e-9 ? [v[0] / n, v[1] / n, v[2] / n] : null;
-};
-
-/** axisDirection is an axis travel's direction as the solver takes it (its direction, its angle, or from one point to another), a unit vector. */
-export function axisDirection(def: Def, nodes: readonly NodeAt[]): Vec {
-  const d = def.direction;
-  if (Array.isArray(d) && d.length === 3 && d.every((x) => typeof x === 'number')) return unit(d as unknown as Vec) ?? [1, 0, 0];
-  const a = degrees(def.angle);
-  if (a !== null) return [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180), 0];
-  const from = pointOf(def.from, nodes);
-  const to = pointOf(def.to, nodes);
-  if (from?.at && to?.at) return unit([to.at[0] - from.at[0], to.at[1] - from.at[1], to.at[2] - from.at[2]]) ?? [1, 0, 0];
-  return [1, 0, 0];
 }
 
 /**
@@ -275,9 +188,6 @@ export function modelOf(def: Def, nodes: readonly NodeAt[], lights: Lights): Mod
   }
   return { kind: 'none' };
 }
-
-/** wrap is an angle in degrees in [0, 360). */
-export const wrap = (d: number): number => ((d % 360) + 360) % 360;
 
 /** The arrow as drawn: its tail, its head (where the turn handle, or the up and down switch, is) and its label's point, in meters. */
 export interface ArrowAt {
@@ -531,24 +441,6 @@ export function isPath(def: Def): boolean {
   return k !== '' && !BUILT_IN.has(k);
 }
 
-/** The words for a handle's two directions, by kind (as the engine's TravelHandle has them, for a definition not saved). */
-export function directionWords(m: Model): { forward: string; backward: string } {
-  switch (m.kind) {
-    case 'path':
-      return { forward: 'Away from the start', backward: 'Toward the start' };
-    case 'arrow':
-      if (m.upright) return m.dir[2] < 0 ? { forward: 'Down', backward: 'Up' } : { forward: 'Up', backward: 'Down' };
-      return { forward: 'The way the arrow points', backward: 'Against the arrow' };
-    case 'pin':
-      return { forward: 'Out from the pin', backward: 'In toward the pin' };
-    case 'around':
-      return { forward: 'Counter-clockwise, seen from above', backward: 'Clockwise, seen from above' };
-    case 'route':
-      return { forward: 'In the order drawn', backward: 'Against the order drawn' };
-  }
-  return { forward: 'Along each strip', backward: 'Back along each strip' };
-}
-
 /** sameDef compares two definitions as their fields, whatever order they were written in. */
 export function sameDef(a: Def | null, b: Def | null): boolean {
   const canon = (d: Def | null): string => (d === null ? 'null' : JSON.stringify(Object.keys(d).sort().map((k) => [k, d[k]])));
@@ -637,26 +529,6 @@ export function aroundArc(m: Extract<Model, { kind: 'around' }>, bounds: Bounds 
   return out;
 }
 
-/** How long a piece of a roofline path must be on the screen to carry an arrow, in CSS pixels (the Travel view's rule). */
-export const ARROW_MIN_PX = 34;
-
-/**
- * pieceArrow is where a roofline path's piece carries its arrow: at its middle on the screen, pointing from the end
- * the pattern reaches first to the other, with the screen angle of that direction in degrees (0 to the right,
- * clockwise, as the screen's y runs down). Null for a piece reached all at once (no arrow: lit together), one not in
- * view, or one shorter than ARROW_MIN_PX on the screen.
- */
-export function pieceArrow(from: Vec, to: Vec, rises: boolean, lens: Lens): { x: number; y: number; deg: number } | null {
-  if (!rises) return null;
-  const a = lens.project(from);
-  const b = lens.project(to);
-  if (!a.visible || !b.visible) return null;
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  if (Math.hypot(dx, dy) < ARROW_MIN_PX) return null;
-  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, deg: (Math.atan2(dy, dx) * 180) / Math.PI };
-}
-
 /** How near two of a route's points must be on the screen to share one label, in CSS pixels. */
 export const SAME_PLACE_PX = 16;
 
@@ -679,21 +551,6 @@ export function routeLabels(points: readonly (Screen | null)[]): { x: number; y:
 /** routeLine is the points a route's line is drawn through: back to its first when it is closed. */
 export function routeLine<T>(points: readonly T[], closed: boolean): T[] {
   return closed && points.length > 2 ? [...points, points[0] as T] : [...points];
-}
-
-/** A path GET /travels/path answered: the definition it was asked for (its JSON) and the answer. */
-export interface AskedPath {
-  key: string;
-  path: { gen: number };
-}
-
-/**
- * pathShown is the answer to draw for the definition shown (key) in the site generation shown (gen), or null
- * (review 4, S2): an answer for another definition, or solved in another generation (before a reload, or after one
- * the screen has not read yet), is not drawn.
- */
-export function pathShown<A extends AskedPath>(got: A | null, key: string, gen: number): A['path'] | null {
-  return got && got.key === key && got.path.gen === gen ? got.path : null;
 }
 
 /** How many steps along the upright arrow switchAt tries, from its head back to its tail. */

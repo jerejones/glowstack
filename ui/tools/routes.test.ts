@@ -82,7 +82,7 @@ const RAW: Raw = {
       { id: 'café glow', name: 'Café glow / warm' }, { id: 'nulled', name: null },
     ],
   },
-  effects: { effects: [{ id: 'solid', name: 'Solid' }, { id: 'market show', show: true }] },
+  shows: [{ id: 'market show' }],
 };
 
 test('a preset, place or show with no name is called by its id, and nothing fails', () => {
@@ -102,7 +102,7 @@ test('a preset, place or show with no name is called by its id, and nothing fail
 });
 
 test('a server that leaves every list out gives the empty site, which fails on its missing place', () => {
-  const src = normalize({ site: {}, layers: {}, presets: {}, effects: {} });
+  const src = normalize({ site: {}, layers: {}, presets: {}, shows: null });
   assert.deepEqual(src, { places: [], strips: [], looks: [], saved: [], shows: [] });
   assert.throws(() => concretePaths(src), /no place/);
 });
@@ -121,7 +121,7 @@ test('a route whose query keys are all left out is listed once, never as "path?"
 test('WP15 review 1, M4: Health\'s Controllers is listed with the busiest controller\'s row open, so an open row is measured', () => {
   const src = normalize({
     site: { places: [{ id: 'porch', name: 'Porch' }], strips: [{ id: 'porch-rail', name: 'Porch rail' }], controllers: [{ id: 'unassigned-1', unassigned: true, strips: [1, 2, 3, 4] }, { id: 'shed', strips: [0] }, { id: 'awning', strips: [1, 2] }] },
-    layers: {}, presets: {}, effects: {},
+    layers: {}, presets: {}, shows: null,
   });
   assert.equal(src.controller, 'awning');
   assert.ok(concretePaths(src).includes('workshop/health/controllers?row=awning'));

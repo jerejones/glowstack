@@ -9,7 +9,7 @@
 // version Put on names.
 
 import { useRef, type ReactNode } from 'react';
-import type { Site, TryOn, TryOnLook } from '../api/types.gen.ts';
+import type { Site, TryOn, TryOnLook } from '../api/model.ts';
 import { placeLine } from '../app/placeLine.ts';
 import { timeWords } from '../app/tryon.ts';
 import { clock } from '../words.ts';

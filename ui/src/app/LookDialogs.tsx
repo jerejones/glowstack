@@ -12,8 +12,8 @@
 
 import { useState } from 'react';
 import { act } from '../api/client.ts';
-import type { Outcome } from '../api/commands.ts';
-import type { LibraryLook } from '../api/types.gen.ts';
+import type { Outcome } from '../api/http.ts';
+import type { LibraryLook } from '../api/model.ts';
 import { ConfirmDialog } from '../kit/Overlays.tsx';
 import { useSubjectOf } from '../kit/subject.ts';
 import { TextField } from '../kit/TextField.tsx';

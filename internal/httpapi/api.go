@@ -32,6 +32,8 @@
 //	GET    /api/v1/{shows,travels,zones,schedule}        the library
 //	PUT    /api/v1/{shows,travels,zones,schedule}/{id}   save an entry
 //	DELETE /api/v1/{shows,travels,zones,schedule}/{id}   delete one
+//	GET    /api/v1/schedule/night?date=   that day's night: sunset and runs
+//	POST   /api/v1/schedule/check         a draft timed look checked, not saved
 //	GET    /api/v1/controllers            controllers, each marked powered off or not
 //	PUT    /api/v1/controllers/{id}       {"powered_off": true|false}
 //	GET    /api/v1/overlays/{overlay}     wiring, travel, stretch, measured, places, power
@@ -57,6 +59,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"strings"
 	"time"
@@ -90,6 +93,17 @@ type API struct {
 	cal     *calibrate.Manager
 	sites   siteCache
 	hub     hub
+	opts    Options
+}
+
+// Options configure MountWith.
+type Options struct {
+	// Practice reports that nothing is sent to any controller
+	// (--output=none): calibration then saves nothing.
+	Practice bool
+	// Files, if set, replaces the embedded web UI build (tests). It holds
+	// index.html and assets/ at its root.
+	Files fs.FS
 }
 
 // RegisterEffects registers the built-in effects and calibration's, which
@@ -98,19 +112,31 @@ func RegisterEffects(r *render.Registry) error {
 	return errors.Join(effects.Register(r), calibrate.Register(r))
 }
 
-// Mount is an httpserver.Mount that registers the API's routes and starts
-// its background work: calibration's keep loop and the WebSocket hub.
-func Mount(a *app.App, s *httpserver.Server) error {
-	if _, ok := a.Effects.Get(calibrate.EffectID); !ok {
-		return fmt.Errorf("httpapi: the %s effect isn't registered (httpapi.RegisterEffects)", calibrate.EffectID)
+// Mount is MountWith with no options.
+func Mount(a *app.App, s *httpserver.Server) error { return MountWith(Options{})(a, s) }
+
+// MountWith is an httpserver.Mount that registers the API's routes and the
+// web UI at /, and starts its background work: calibration's keep loop
+// and the WebSocket hub.
+func MountWith(opts Options) httpserver.Mount {
+	return func(a *app.App, s *httpserver.Server) error {
+		if _, ok := a.Effects.Get(calibrate.EffectID); !ok {
+			return fmt.Errorf("httpapi: the %s effect isn't registered (httpapi.RegisterEffects)", calibrate.EffectID)
+		}
+		api := &API{app: a, started: time.Now(), cal: calibrate.For(a), opts: opts}
+		api.occ.watch(a)
+		api.hub.init(api)
+		api.attachSchedule()
+		s.Go(api.cal.Run)
+		s.Go(api.hub.run)
+		api.Register(s)
+		files := opts.Files
+		if files == nil {
+			files = builtFiles()
+		}
+		s.HandleFunc("/", page(files))
+		return nil
 	}
-	api := &API{app: a, started: time.Now(), cal: calibrate.For(a)}
-	api.occ.watch(a)
-	api.hub.init(api)
-	s.Go(api.cal.Run)
-	s.Go(api.hub.run)
-	api.Register(s)
-	return nil
 }
 
 // Register adds the routes to s.
@@ -138,11 +164,20 @@ func (api *API) Register(s *httpserver.Server) {
 	h("PATCH /api/v1/presets/{id}/pin", api.pinPreset)
 	h("GET /api/v1/presets/{id}/thumb.png", api.presetThumb)
 	h("GET /api/v1/effects/{id}/thumb.png", api.effectThumb)
+	h("GET /api/v1/schedule/night", api.night)
+	h("POST /api/v1/schedule/check", api.checkTimed)
 	for _, k := range libraries {
 		h("GET /api/v1/"+k.name, api.libList(k))
 		h("PUT /api/v1/"+k.name+"/{id}", api.libPut(k))
 		h("DELETE /api/v1/"+k.name+"/{id}", api.libDelete(k))
 	}
+	// Settings kept with a library: each replies with that library.
+	zones, timed := libraries[2], libraries[3]
+	zones.put, timed.put = putAlso, putLocation
+	h("PUT /api/v1/places/{id}/also", api.libPut(zones))
+	h("PUT /api/v1/location", api.libPut(timed))
+	zones.put = putOrder
+	h("PUT /api/v1/order/{id}", api.libPut(zones))
 	h("GET /api/v1/controllers", api.libList(controllers))
 	h("GET /api/v1/controllers/{id}", api.controller)
 	h("PUT /api/v1/controllers/{id}", api.libPut(controllers))

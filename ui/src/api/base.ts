@@ -9,7 +9,7 @@
 // builds an absolute path by hand.
 
 /** The meta tag's content when the page has none (the default mount). */
-export const DEFAULT_API = 'api/ui/v1/';
+export const DEFAULT_API = 'api/v1/';
 
 /**
  * apiBase resolves the API's root URL from the meta tag's content and the

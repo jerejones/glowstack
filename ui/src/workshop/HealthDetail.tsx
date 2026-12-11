@@ -23,7 +23,7 @@ import { Shape } from '../app/Shape.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
 import { MARKS } from '../kit/marks.ts';
-import type { Site } from '../api/types.gen.ts';
+import type { Site } from '../api/model.ts';
 import { detail, notLately, openRow, rowWords, TILE_NAMES, type Detail, type Line, type Row, type Tile } from './health.ts';
 import { Phrases } from './Phrases.tsx';
 import { MarkSwitch } from './MarkSwitch.tsx';

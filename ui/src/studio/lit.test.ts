@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Site } from '../api/types.gen.ts';
+import type { Site } from '../api/model.ts';
 import { litCount, litWords } from './lit.ts';
 
 const strip = (first: number, last: number, unassigned = false, condition = 'working') => ({ id: `s${first}`, first, last, unassigned, condition }) as NonNullable<Site['strips']>[number];

@@ -29,8 +29,7 @@
 // row.ts); a right-click on its bar chooses the row and that place and
 // opens the menu. While a handle is dragged the cells it adds carry the
 // cool outline, those it takes away are empty cool outlines, and a cool
-// note under it says the place line as it will read. Someone else's
-// change pulses its row once and tags it for a minute (app/useOthers.ts).
+// note under it says the place line as it will read.
 //
 // The stack is one Tab stop for the keyboard: the place names, at the
 // chosen place or else the first, Left and Right along them, Down to the
@@ -42,9 +41,7 @@
 // technology.
 
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import type { Values } from '../api/sender.ts';
-import { tagText } from '../app/others.ts';
-import { useMark } from '../app/useOthers.ts';
+import type { Values } from '../api/drag.ts';
 import { Guarded, useGated } from '../kit/control.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { StackMenu } from './StackMenu.tsx';
@@ -52,7 +49,7 @@ import { useSetting, type Phase } from '../kit/useSetting.ts';
 import { useEditSender, useTryEdit } from './useTryEdit.ts';
 import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { act } from '../api/client.ts';
-import type { Outcome } from '../api/commands.ts';
+import type { Outcome } from '../api/http.ts';
 import { abandonEverywhere, pressesWithin } from '../kit/press.ts';
 import { useKeepFocus, useListThings, useValueThings, useWholeList } from '../kit/members.ts';
 import { endAdapter, type EndView } from './barEnd.ts';
@@ -552,16 +549,6 @@ export interface StackProps {
   covered?: boolean;
   /** Where the chosen row's menu button is drawn while the column is laid over it: the column's head, where it is seen. */
   menuAt?: HTMLElement | null;
-}
-
-/** RowLine is one look's line: its name and its cells. Someone else's change pulses it once and tags it for a minute. */
-function useRowMark(id: string | null) {
-  const mark = useMark('look', id ?? '');
-  return id ? mark : { tag: null, pulse: false };
-}
-
-function RowTag({ id, children }: { id: string | null; children: (m: { tag: string | null; pulse: boolean }) => ReactNode }) {
-  return <>{children(useRowMark(id))}</>;
 }
 
 /**
@@ -1471,9 +1458,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
               ) : null;
               return [
                 head,
-                <RowTag key={r.key} id={r.section === 'house' ? r.id : null}>
-                  {(m) => (
-                    <div className={cx(styles.line, isChosen && styles.chosenLine, m.pulse && styles.pulse)} data-row-line={r.key} data-pulse={m.pulse || undefined}>
+                    <div key={r.key} className={cx(styles.line, isChosen && styles.chosenLine)} data-row-line={r.key}>
                       <div className={styles.names} data-row-name={r.key} inert={covered || undefined}>
                         <div className={styles.rowWords}>
                           <LookRow
@@ -1483,7 +1468,6 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                             sheer={r.sheer}
                             chosen={isChosen}
                             rowKey={r.key}
-                            tag={m.tag ? tagText({ label: m.tag }) : null}
                             arrowStop
                             onPress={() => onChoose(r)}
                             onHover={(on) => hoverRow(on ? r : null)}
@@ -1557,9 +1541,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                         </div>
                       </div>
                       <div className={styles.pill} />
-                    </div>
-                  )}
-                </RowTag>,
+                    </div>,
               ];
             })}
             {/* The chosen place's band from the last row down to the result row, one unbroken band (S65). */}

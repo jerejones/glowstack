@@ -119,7 +119,6 @@ export const WORDS = {
   puttingOn: 'Putting on…',
   checking: 'Checking…',
   raiseUnconfirmed: "We couldn't confirm the dimmer went up. The dimmers show what is set now.",
-  tryOnLostNamed: (name: string) => `Your try-on of ${name} was lost: Glowstack restarted, or another tab took this screen over.`,
   dismiss: 'Dismiss',
   tryingOnBar: (name: string) => `Trying on ${name}`,
   tryingOnBarPut: 'Put on',

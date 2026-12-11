@@ -6,7 +6,7 @@
 // library look (Manage looks, app/manage.ts), by its kind. Pure, so node
 // --test runs it (manageMenu.test.ts).
 
-import type { LibraryLook } from '../api/types.gen.ts';
+import type { LibraryLook } from '../api/model.ts';
 import { facts, reasonLine } from '../app/manage.ts';
 import type { MenuAction } from '../kit/menu.ts';
 

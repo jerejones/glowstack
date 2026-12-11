@@ -119,5 +119,5 @@ function main(index: string): number {
 }
 
 if (import.meta.main) {
-  process.exitCode = main(process.argv[2] ?? join(import.meta.dirname, '../../internal/uiapi/static/app/index.html'));
+  process.exitCode = main(process.argv[2] ?? join(import.meta.dirname, '../../internal/httpapi/static/app/index.html'));
 }

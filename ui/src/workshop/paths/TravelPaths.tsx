@@ -34,10 +34,10 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { Link } from '../../app/Link.tsx';
-import { act, whenCurrent } from '../../api/client.ts';
-import type { Sent } from '../../api/commands.ts';
-import type { Known } from '../../api/known.ts';
-import type { PathDraft, Site, Travel } from '../../api/types.gen.ts';
+import { act } from '../../api/client.ts';
+import type { Sent } from '../../api/http.ts';
+import type { Known } from '../../api/client.ts';
+import type { PathDraft, Site, Travel } from '../../api/model.ts';
 import { useTopic } from '../../api/useTopic.ts';
 import { saveTravelHeld } from '../../app/edits.ts';
 import { HouseStage, type StageAPI } from '../../app/HouseStage.tsx';
@@ -67,10 +67,9 @@ import { buttonNamed, formKey, useFormFocus } from '../formFocus.ts';
 import { pathLines } from './pathLines.ts';
 import { pathWords, settled, tryAgain, type PathAction } from './pathWords.ts';
 import { currentLocation, onLocation } from '../../app/router.ts';
-import { CONFIRM_MS } from '../../api/commands.ts';
 import { loadSite } from '../../api/site.ts';
 import { store as appStore } from '../../api/store.ts';
-import type { Values } from '../../api/sender.ts';
+import type { Values } from '../../api/drag.ts';
 import type { Phase } from '../../kit/setting.ts';
 import styles from './TravelPaths.module.css';
 import desk from '../Desk.module.css';
@@ -431,7 +430,7 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
   const [stage, setStage] = useState<StageAPI | null>(null);
   const colors = useMemo(() => viewColors(), []);
   const def = ((draft?.def ?? t.def) ?? {}) as Def;
-  const { pv, error, retry } = usePathView(draft ? { def: draft.def ?? {} } : { path: t.id }, site.gen);
+  const { pv, error, retry } = usePathView(draft ? { def: draft.def ?? {} } : { path: t.id }, site);
   const parts = travelParts({ site, health: null, progress: null, colors, geometry: stage?.geometry() ?? null, path: t, pv, pathError: error });
   const lock = lockedFor();
   const box = useRef<HTMLElement | null>(null);
@@ -490,7 +489,7 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
           }}
         />
         {overlay && stage && (
-          <Handles key={`${open.id}|${t.kind}|${whole.gen}`} el={overlay} stage={stage} def={def} nodes={site.nodes ?? []} set={(values: Values, phase: Phase) => set.move({ ...values, version: t.version }, phase)} disabled={lock} speed={null} gen={site.gen} cue={false} labels={false} />
+          <Handles key={`${open.id}|${t.kind}|${whole.gen}`} el={overlay} stage={stage} def={def} nodes={site.nodes ?? []} set={(values: Values, phase: Phase) => set.move({ ...values, version: t.version }, phase)} disabled={lock} speed={null} labels={false} />
         )}
         <div className={styles.key}>
           {pv ? (
@@ -576,16 +575,15 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
     });
     void outcome.then(async (out) => {
       if (name === 'delete' && out.kind === 'done') {
-        // What the server says now, not as of this answer: an Undo, a second delete or a move since are in it. The wait
-        // ends if the page leaves this path's address, and at CONFIRM_MS, a command's own bound; then nothing moves.
+        // What the server says now, not as of this answer: an Undo, a second delete or a move since are in it. Once the
+        // page has left this path's address, nothing moves.
         const left = new AbortController();
         const off = onLocation(() => {
           if (travelAddress() !== t.id) left.abort();
         });
         try {
-          const current = await whenCurrent(Date.now(), { signal: left.signal, within: CONFIRM_MS });
-          if (!current || left.signal.aborted) return;
           const now = await loadSite().then((s) => listed(s).map((x) => x.id), () => null);
+          if (left.signal.aborted) return;
           const to = now && afterDelete(t.id, travelAddress(), appStore.getSnapshot().topics.mine?.undo_of, pressed, now);
           if (to) navigate(to);
         } finally {

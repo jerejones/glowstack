@@ -8,7 +8,7 @@
 // it is not known (never a guess). Pure, so node --test runs it
 // (dimmers.test.ts).
 
-import type { Dimmer, Dimmers, HouseZone, Site, Strip, StripState, Zone, ZoneDimmer } from '../api/types.gen.ts';
+import type { Dimmer, Dimmers, HouseZone, Site, Strip, StripState, Zone, ZoneDimmer } from '../api/model.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { CONDITION_WORDS, conditionOf } from './places.ts';
 
@@ -25,13 +25,6 @@ export interface DimmerRow {
   mark?: KeyEntry;
 }
 
-
-/** offLine is a dimmer at 0%: "Off · by Home Assistant, 8:17 pm". */
-export function offLine(d: Pick<Dimmer, 'by' | 'at'>, clock: (ms: number) => string): string {
-  if (!d.by) return 'Off · who set it is not known';
-  const at = d.at ? Date.parse(d.at) : NaN;
-  return Number.isNaN(at) ? `Off · by ${d.by.label}` : `Off · by ${d.by.label}, ${clock(at)}`;
-}
 
 /** showingLine is "3 looks showing", "1 look showing" or "Nothing showing". */
 export function showingLine(n: number): string {
@@ -77,18 +70,17 @@ export function dimmerRows(
   site: ZoneSite | null,
   claims: readonly HouseZone[] | null | undefined,
   states: readonly Pick<StripState, 'id' | 'answers'>[] | null | undefined,
-  clock: (ms: number) => string,
 ): DimmerRow[] {
   const house: DimmerRow = {
     zone: '',
     name: 'Whole house',
     level: dimmers.house.level,
     off: dimmers.house.level === 0,
-    sub: dimmers.house.level === 0 ? offLine(dimmers.house, clock) : '',
+    sub: dimmers.house.level === 0 ? 'Off' : '',
   };
   const zones = (dimmers.zones ?? []).map((z): DimmerRow => {
     const zone = site?.zones?.find((x) => x.id === z.zone);
-    if (z.level === 0) return { zone: z.zone, name: z.name, level: z.level, off: true, sub: offLine(z, clock) };
+    if (z.level === 0) return { zone: z.zone, name: z.name, level: z.level, off: true, sub: 'Off' };
     if (!zone || !site) return { zone: z.zone, name: z.name, level: z.level, off: false, sub: '' };
     const line = zoneLine(zone, site, claims?.find((c) => c.zone === z.zone), states);
     return { zone: z.zone, name: z.name, level: z.level, off: false, sub: line.sub, ...(line.mark ? { mark: line.mark } : {}) };

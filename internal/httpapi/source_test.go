@@ -189,7 +189,7 @@ func TestLayerReplyFieldsUnchanged(t *testing.T) {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	want := []string{"created", "effect", "expires", "id", "lifetime", "occlusion", "owner", "params", "position", "seed", "target", "updated"}
+	want := []string{"created", "effect", "expires", "id", "lifetime", "occlusion", "owner", "params", "pitch", "position", "seed", "target", "updated"}
 	if !slices.Equal(keys, want) {
 		t.Errorf("layer reply keys %v, want %v", keys, want)
 	}

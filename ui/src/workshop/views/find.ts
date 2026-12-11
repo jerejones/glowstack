@@ -8,7 +8,7 @@
 // are found, and told apart, by their numbers ("Hoop 3"), as the cards
 // number them (stripName).
 
-import type { Site } from '../../api/types.gen.ts';
+import type { Site } from '../../api/model.ts';
 import { stripName } from './wiring.ts';
 
 /** FIND_MOST is how many matches the field lists at once: the first ones in the house's order. */

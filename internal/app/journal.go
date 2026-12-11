@@ -142,7 +142,7 @@ func (a *App) PlaceName(l stack.Layer) string {
 }
 
 // PlaceWord is one place id as a person reads it, the way the site
-// document (internal/uiapi) names its places and strips: the whole house
+// document (internal/httpapi) names its places and strips: the whole house
 // is "Everything" (the "all" target, or an area with every light), a
 // zone's own area is the zone's name, a strip's own id ("run:<strip>") or
 // a controller's is its name, and any other area is its id in words. A

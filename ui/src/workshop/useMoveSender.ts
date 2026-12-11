@@ -16,7 +16,7 @@
 
 import { useLayoutEffect, useState } from 'react';
 import { pressAct } from '../api/client.ts';
-import { createSender, type Values } from '../api/sender.ts';
+import { createSender, type Values } from '../api/drag.ts';
 import { answerSave } from './answerSave.ts';
 import type { Phase } from '../kit/setting.ts';
 import { useSubjectOf } from '../kit/subject.ts';

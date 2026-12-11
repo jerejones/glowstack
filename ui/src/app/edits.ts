@@ -15,7 +15,7 @@
 // the screen did not show can go on.
 
 import { useSyncExternalStore } from 'react';
-import type { Outcome } from '../api/commands.ts';
+import type { Outcome } from '../api/http.ts';
 import { WORDS } from './tryWords.ts';
 
 /**

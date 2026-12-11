@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { endAdapter, type EndCtx } from './barEnd.ts';
 import { foreign } from '../kit/members.ts';
-import type { Touch } from '../api/types.gen.ts';
+import type { Touch } from '../api/model.ts';
 import { abandonWithin, createPresses } from '../kit/press.ts';
 
 

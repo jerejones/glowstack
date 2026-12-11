@@ -75,3 +75,11 @@ test('withPlace refuses what it cannot say exactly: an except reaching lights no
   assert.deepEqual(got, S(['all']));
   assert.equal(withPlace(S(['eave']), 'nowhere', look), null);
 });
+
+test("lookupOf: 'all' is the whole house's place, else every light", () => {
+  const { places, ...rest } = SITE as { places: { id: string }[] };
+  const site = { ...rest, places: places.filter((p) => p.id !== 'all'), everything: 'shed', lights: 40 } as unknown as Parameters<typeof lookupOf>[0];
+  assert.deepEqual([lookupOf(site).spans('all'), lookupOf(site).name('all')], [[[0, 19]], 'Shed']);
+  assert.deepEqual([lookupOf({ ...site, everything: '' }).spans('all'), lookupOf({ ...site, everything: '' }).name('all')], [[[0, 39]], 'Everything']);
+  assert.deepEqual(look.spans('all'), [[0, 39]], 'a place called all is itself');
+});

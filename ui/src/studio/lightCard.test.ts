@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Light } from '../api/types.gen.ts';
+import type { Light } from '../api/model.ts';
 import { cardOf, lightFor } from './lightCard.ts';
 import type { Lookup } from '../app/placeSet.ts';
 

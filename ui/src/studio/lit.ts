@@ -9,7 +9,7 @@
 // strips topic says gets no output, is drawn in the frame and lights
 // nothing. Pure, so node --test runs it (lit.test.ts).
 
-import type { Site, StripState } from '../api/types.gen.ts';
+import type { Site, StripState } from '../api/model.ts';
 import { count } from '../words.ts';
 
 export interface LitCount {

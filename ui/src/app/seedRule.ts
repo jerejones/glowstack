@@ -5,7 +5,7 @@
 // What a link to try a look does to a try-on open here (FX1, D3), as a
 // rule useSeed.ts follows. Pure, so node --test runs it (seedRule.test.ts).
 
-import type { TryOnLook } from '../api/types.gen.ts';
+import type { TryOnLook } from '../api/model.ts';
 import { choiceOf, sameAs } from './placeAddress.ts';
 
 type Item = Pick<TryOnLook, 'look' | 'pattern' | 'edit' | 'place' | 'settings' | 'lifetime'>;

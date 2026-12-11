@@ -25,8 +25,7 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { later } from '../app/later.ts';
 import { act, useUndo } from '../api/client.ts';
-import { whenCurrent } from '../api/client.ts';
-import { useMine } from '../api/mine.ts';
+import { useMine } from '../api/client.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useSiteStatus } from '../app/useSite.ts';
 import { useLights } from '../app/LightsGate.tsx';
@@ -88,8 +87,6 @@ export function HouseSteps({ className }: { className?: string | undefined }) {
     const outcome = w.command === 'redo' ? act('redo', sent.args, sent.opts).outcome : act('undo', sent.args, sent.opts).outcome;
     void outcome.then(async (out) => {
       const a = answered(step, out, full, w);
-      // Refused because a newer step had come: said once the screen shows it, so that state does not end the line.
-      if (out.kind === 'refused' && out.code === 'changed') await whenCurrent(Date.now(), { within: 5000 });
       busy.current = false;
       if ('ask' in a) setAsk({ ask: a.ask, w, full });
       // The line stands with the list as the action itself left it (FX11 review 1, M1): done, the reply's; refused, the

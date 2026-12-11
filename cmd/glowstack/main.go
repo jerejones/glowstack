@@ -6,7 +6,7 @@
 // solves the layout, prints a summary and runs the frame loop, sending
 // frames to the controllers over DDP and serving the control API
 // (/api/v1/, internal/httpapi, calibration included) and the web
-// UI at / with its API under /api/ui/v1/ (internal/uiapi) on --http.
+// UI at / on --http.
 //
 // Each zone with a `device:` block is also a WLED device for Home
 // Assistant (internal/wled), listening on its configured ip and port.
@@ -37,7 +37,6 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -50,7 +49,6 @@ import (
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/output/wire"
-	"github.com/jerejones/glowstack/internal/uiapi"
 	"github.com/jerejones/glowstack/internal/wled"
 )
 
@@ -87,8 +85,6 @@ func main() {
 		exit(2)
 	}
 	var out *wire.Outputs
-	// noSampling is the page's sampling seam (SIGUSR2 below, --loopback only).
-	var noSampling atomic.Bool
 	opts := app.Options{ConfigDir: *configDir, DataDir: *dataDir, FPS: *fps, Log: log, ReadOnly: *check}
 	// A test server's one clock (FX5c review 1, M1): what the app reads its
 	// time from (the schedule, Calibrate, the frames, the pong's wall), set
@@ -123,8 +119,8 @@ func main() {
 		}
 		return out.Run(ctx)
 	})
-	page := uiapi.Mount(uiapi.Options{Practice: *outputs == "none", NoSampling: &noSampling})
-	opts.Services = append(opts.Services, httpserver.New(*httpAddr, httpapi.Mount, page).Service(), app.RunSchedule)
+	api := httpapi.MountWith(httpapi.Options{Practice: *outputs == "none"})
+	opts.Services = append(opts.Services, httpserver.New(*httpAddr, api).Service(), app.RunSchedule)
 	if *wledBind != "off" {
 		opts.Services = append(opts.Services, wled.New(wled.Options{Bind: *wledBind, MDNS: *mdnsOn}).Service())
 	}
@@ -179,21 +175,6 @@ func main() {
 					<-done
 					log.Info("controllers checked now, asked by a signal")
 				}()
-			}
-		}()
-	}
-	// SIGUSR2 stops the page's asks for a sample of what is sent, and starts
-	// them again, only with --loopback: a test server whose harness stops
-	// sampling without changing the house or anything sent (FX3a review 2,
-	// M4). As SIGUSR1, never on a deployed Glowstack.
-	if *loopback > 0 {
-		usr2 := make(chan os.Signal, 1)
-		signal.Notify(usr2, syscall.SIGUSR2)
-		go func() {
-			for range usr2 {
-				off := !noSampling.Load()
-				noSampling.Store(off)
-				log.Info("sampling stopped or started, asked by a signal", "stopped", off)
 			}
 		}()
 	}

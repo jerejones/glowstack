@@ -6,7 +6,7 @@
 // says, what each answer says on the top bar's line, and how long it stands.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Outcome } from '../api/commands.ts';
+import type { Outcome } from '../api/http.ts';
 import type { UndoState } from '../api/client.ts';
 import { answered, doneWords, fitLabel, keyPress, lineStands, offerOf, offerOfReply, REDO_WORDS, UNDO_WORDS, undoCommand } from './undoing.ts';
 import { WORDS } from './tryWords.ts';

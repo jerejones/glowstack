@@ -21,7 +21,7 @@
 // press feeds its setting (kit/setting.ts, decision 29), which sends.
 
 import { useState } from 'react';
-import type { Palette, Setting, Travel } from '../api/types.gen.ts';
+import type { Palette, Setting, Travel } from '../api/model.ts';
 import { DARK } from '../kit/ledColor.ts';
 import { SettingValue, type Phase } from '../kit/useSetting.ts';
 import { memberKey } from '../kit/members.ts';

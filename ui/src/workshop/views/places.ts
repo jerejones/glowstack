@@ -13,7 +13,7 @@
 // rows above the picture, each with a line to its place, and keep 8 px
 // from one another. Pure (places.test.ts).
 
-import type { Site } from '../../api/types.gen.ts';
+import type { Site } from '../../api/model.ts';
 
 export type Shape = 'circle' | 'square' | 'diamond' | 'triangle';
 export const SHAPES: readonly Shape[] = ['circle', 'square', 'diamond', 'triangle'];

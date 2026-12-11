@@ -6,7 +6,7 @@
 // and its word, for the design's Adjust and the studio's panel. Pure, so
 // the screens' tested modules can use it.
 
-import type { Travel } from '../api/types.gen.ts';
+import type { Travel } from '../api/model.ts';
 
 export type TravelIcon = 'travel-roofline' | 'travel-sweep' | 'travel-ripple' | 'travel-around' | 'travel-route' | 'travel-each';
 

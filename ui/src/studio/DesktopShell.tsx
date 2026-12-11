@@ -29,7 +29,6 @@ import { useTopic } from '../api/useTopic.ts';
 import { HouseSteps, useStepKeys } from './StepLine.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import Studio from './Studio.tsx';
-import { WhoElse } from './WhoElse.tsx';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { Link } from '../app/Link.tsx';
 import type { Location } from '../app/router.ts';
@@ -141,7 +140,6 @@ export default function DesktopShell({ loc }: { loc: Location }) {
             // The keys' line, in a box of one width whatever it says, so nothing else moves as it comes and goes (FX11).
             <HouseSteps className={styles.steps} />
           )}
-          <WhoElse />
           {inStudio ? (
             <Link to="workshop" className={cx(styles.last)}>
               <Icon name="wrench" size={18} />

@@ -13,7 +13,7 @@
 // "You deleted …" is said exactly while this screen's Undo offer is that
 // deletion; otherwise no sentence says who deleted a path.
 
-import type { UndoOf } from '../../api/types.gen.ts';
+import type { UndoOf } from '../../api/model.ts';
 
 /** How it comes back, named for the owner: Travel paths is at a desk, whose Undo is its key (FX11). */
 export const UNDO_WHERE = 'Ctrl Z brings it back.';

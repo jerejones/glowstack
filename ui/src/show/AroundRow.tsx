@@ -12,7 +12,7 @@
 // sent). Where everything goes is around.ts's.
 
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { ShowViewCue } from '../api/types.gen.ts';
+import type { ShowViewCue } from '../api/model.ts';
 import { cueLight } from './light.ts';
 import { aroundRow } from './around.ts';
 import { clockText } from './timeline.ts';

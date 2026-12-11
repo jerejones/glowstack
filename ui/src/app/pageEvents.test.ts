@@ -14,7 +14,7 @@ function page(state = 'visible') {
   const doc = { visibilityState: state, ...target() };
   const win = target();
   const calls: string[] = [];
-  followPage({ doc, win }, { wake: () => calls.push('wake'), nudge: () => calls.push('nudge') }, { setHidden: (h) => calls.push(h ? 'hidden' : 'shown') });
+  followPage({ doc, win }, { wake: () => calls.push('wake') }, { setHidden: (h) => calls.push(h ? 'hidden' : 'shown') });
   const fire = (type: string) => {
     for (const fn of on.get(type) ?? []) fn();
   };
@@ -26,7 +26,7 @@ test('the frames start as the page is: shown asks for them, hidden for none', ()
   assert.deepEqual(page('hidden').calls, ['hidden']);
 });
 
-test('shown again, pageshow and resume wake the link; online nudges it; hidden only stops the frames', () => {
+test('shown again, pageshow, resume and online wake the link; hidden only stops the frames', () => {
   const p = page();
   p.calls.length = 0;
   p.doc.visibilityState = 'hidden';
@@ -39,7 +39,7 @@ test('shown again, pageshow and resume wake the link; online nudges it; hidden o
   p.fire('pageshow');
   p.fire('resume');
   p.fire('online');
-  assert.deepEqual(p.calls, ['wake', 'wake', 'nudge']);
+  assert.deepEqual(p.calls, ['wake', 'wake', 'wake']);
 });
 
 test('each event is listened to where the page sends it: visibility and resume on the document, pageshow and online on the window', () => {
@@ -48,6 +48,6 @@ test('each event is listened to where the page sends it: visibility and resume o
   // the document's and the window's are kept apart: a page fires pageshow and online at the window only
   const doc = new Set<string>();
   const win = new Set<string>();
-  followPage({ doc: { visibilityState: 'visible', addEventListener: (t: string) => doc.add(t) }, win: { addEventListener: (t: string) => win.add(t) } }, { wake() {}, nudge() {} }, { setHidden() {} });
+  followPage({ doc: { visibilityState: 'visible', addEventListener: (t: string) => doc.add(t) }, win: { addEventListener: (t: string) => win.add(t) } }, { wake() {} }, { setHidden() {} });
   assert.deepEqual([[...doc].sort(), [...win].sort()], [['resume', 'visibilitychange'], ['online', 'pageshow']]);
 });

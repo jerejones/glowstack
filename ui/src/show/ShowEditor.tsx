@@ -30,13 +30,12 @@
 // keyboard is on, Escape lets go and then backs out of a show inside a
 // show. Nothing is ever waiting here, so no key puts anything on.
 
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { useMine } from '../api/mine.ts';
+import { useMine } from '../api/client.ts';
 import { useWorkshopTopic } from '../api/useTopic.ts';
 import { useLink } from '../api/connection.ts';
-import { onServerClock, serverNow } from '../api/serverClock.ts';
-import type { LibraryLook, RehearsalClock, RehearsalState, ShowEditing, ShowEditOffers, ShowView, ShowViewAct, ShowViewCue } from '../api/types.gen.ts';
+import type { LibraryLook, RehearsalClock, RehearsalState, ShowEditing, ShowEditOffers, ShowView, ShowViewAct, ShowViewCue } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { fixedKey } from '../app/keyRows.ts';
@@ -44,7 +43,7 @@ import type { KeyEntry } from '../house/states.ts';
 import { useLights } from '../app/LightsGate.tsx';
 import { Link } from '../app/Link.tsx';
 import { lookRef } from '../app/lookRef.ts';
-import type { Outcome } from '../api/commands.ts';
+import type { Outcome } from '../api/http.ts';
 import { pressesWithin } from '../kit/press.ts';
 import { ShareReason } from '../kit/control.tsx';
 import { lockedFor, useLock } from '../app/lock.ts';
@@ -112,11 +111,6 @@ function emptyNew(name: string, problem: string): View {
 const asView = (v: ShowView): View => ({ ...v, cues: v.cues ?? [], acts: v.acts ?? [] });
 
 
-/** useServerNow is a reader of the server's time, renewed when the estimate moves. */
-function useServerNow(): () => number {
-  useSyncExternalStore(onServerClock, () => 0);
-  return useCallback(() => serverNow(), []);
-}
 
 /**
  * The trail in the top bar (d-show-nested): Shows, the shows between (folded into one button of three dots that
@@ -448,7 +442,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   // The presses of the show in view and of the opened show, from their subjects (send.ts).
   const presses = useShowPresses(baseOf(draft));
   const rootPresses = useRootPresses();
-  const now = useServerNow();
+  const now = useCallback(() => Date.now(), []);
 
   const rows: RowDef[] = useMemo(() => (site ? rowsOf(site, W.everything) : []), [site]);
   const rowDef = rows.find((r) => r.id === row) ?? rows[0];

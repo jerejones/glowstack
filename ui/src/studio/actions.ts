@@ -8,7 +8,7 @@
 
 import { act } from '../api/client.ts';
 import { abandonEverywhere } from '../kit/press.ts';
-import type { Outcome } from '../api/commands.ts';
+import type { Outcome } from '../api/http.ts';
 import { leave } from '../app/lock.ts';
 import { currentLocation, navigate } from '../app/router.ts';
 import { openPanel } from './openPanel.ts';

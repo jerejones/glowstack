@@ -7,7 +7,7 @@
 // review 2, R1 and R2). Nothing here works out light: it picks what to
 // draw from what the server said.
 
-import type { Why } from '../api/types.gen.ts';
+import type { Why } from '../api/model.ts';
 import type { Claim } from './claim.ts';
 import { count } from '../words.ts';
 

@@ -4,9 +4,9 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { PathView, Site } from '../../api/types.gen.ts';
+import type { PathView, Site } from '../../api/model.ts';
 import {
-  cardFirst, keepApart, twoLengths, noneShowsFrom, marks, mostSqueezed, mostStretched, OFF, oneIs, paintLevels, paintSteps, pathMeters, pathOf, ramp, rangeWords, scaleWords, stepMeters, stretchRange, stretchRows, times, TOP,
+  cardFirst, decode, keepApart, twoLengths, noneShowsFrom, marks, mostSqueezed, mostStretched, OFF, oneIs, paintLevels, paintSteps, pathMeters, pathOf, pathViewOf, ramp, rangeWords, scaleWords, stepMeters, stretchRange, stretchRows, times, TOP,
   type RGB,
 } from './path.ts';
 
@@ -124,4 +124,53 @@ test('FX3a, WS28: a side says none of the path shows only when every piece is be
   assert.equal(noneShowsFrom([-1, 2], true, behind), false, 'one piece in front: the path shows');
   assert.equal(noneShowsFrom([-1, -2], false, behind), false, 'no other picture to tell behind by');
   assert.equal(noneShowsFrom([], true, behind), false, 'no pieces: nothing to say');
+});
+
+test('pathViewOf: the engine’s distance and stretch at each light make the Travel view’s scale, levels, strips and ends', () => {
+  const site = {
+    strips: [
+      { spans: [[0, 4]], pitch: 1, length: 4 },
+      { spans: [[5, 9]], pitch: 1, length: 4 },
+    ],
+    nodes: [{ id: 'n1', at: { x: 1, y: 2, z: 3 } }],
+  } as unknown as Pick<Site, 'strips' | 'nodes'>;
+  const u = [0, 1, 2, 3, 4, null, null, null, null, null];
+  const piece = { strip: 0, from: { x: 0, y: 0, z: 0 }, to: { x: 4, y: 0, z: 0 }, mid: { x: 2, y: 0, z: 0 }, arrow: true };
+  const gap = { from: { x: 4, y: 0, z: 0 }, to: { x: 5.2, y: 0, z: 0 }, length: 1.2 };
+  const join = { at: { x: 4, y: 0, z: 0 }, distance: 4 };
+  const v = pathViewOf(7, 'p', { kind: 'flow', origin: 'n1' }, { u, stretch: u.map((x) => (x === null ? null : 1)), pieces: [piece], gaps: [gap], joins: [join] }, site);
+  assert.equal(v.gen, 7);
+  assert.deepEqual([v.from, v.to], [0, 4]);
+  assert.deepEqual([...decode(v.levels)], [0, 63, 125, 188, TOP, OFF, OFF, OFF, OFF, OFF]);
+  assert.deepEqual([...decode(v.steps)], [2, 2, 2, 2, 2, OFF, OFF, OFF, OFF, OFF], 'even: the middle step');
+  assert.deepEqual(v.strips, [{ strip: 0, ranges: [[0, 4]], stretch: [1, 1], runs: 'with' }]);
+  assert.deepEqual(v.unreached, [1], 'a strip the path does not reach');
+  assert.deepEqual([v.near?.light, v.far?.light], [0, 4]);
+  assert.deepEqual(v.start, { x: 1, y: 2, z: 3 }, 'the origin node');
+  assert.deepEqual(v.pieces, [piece]);
+  assert.deepEqual(v.gaps, [gap]);
+  assert.deepEqual(v.joins, [join]);
+  assert.equal(v.even, true);
+  assert.equal(v.length, 5);
+
+  // Around a center, distances wrap at the lap: the scale is one lap.
+  const a = pathViewOf(7, 'p', { kind: 'angular', lap: 2, center: [0, 0, 0] }, { u, stretch: null }, site);
+  assert.equal(a.laps, true);
+  assert.deepEqual([a.from, a.to], [0, 2]);
+  assert.deepEqual([...decode(a.levels)].slice(0, 5), [0, 125, 0, 125, 0]);
+  assert.deepEqual(a.start, { x: 0, y: 0, z: 0 });
+});
+
+test('pathViewOf: a strip across where a lap starts reads as two ranges; the engine’s ends and lap line pass through; an open route has an end', () => {
+  const site = { strips: [{ spans: [[0, 4]], pitch: 1, length: 4 }], nodes: [{ id: 'n1', at: { x: 1, y: 2, z: 3 } }] } as unknown as Pick<Site, 'strips' | 'nodes'>;
+  const near = { light: 2, distance: 0.1, at: { x: 1, y: 0, z: 0 } };
+  const line = [{ x: 0, y: 0, z: 0 }, { x: 3, y: 0, z: 0 }];
+  const closed = pathViewOf(1, 'p', { kind: 'route', lap: 10, points: [[0, 0, 0], [1, 0, 0]] }, { u: [8, 9, 0.1, 1, 2], stretch: null, near, lap_line: line }, site);
+  assert.deepEqual(closed.strips, [{ strip: 0, ranges: [[8, 10], [0, 2]], stretch: [1, 1], runs: 'with' }]);
+  assert.equal(closed.near, near);
+  assert.deepEqual(closed.lap_line, line);
+  assert.equal(closed.end, undefined, 'a lap has no end');
+  const open = pathViewOf(1, 'p', { kind: 'route', closed: false, points: [[0, 0, 0], 'n1'] }, { u: [4, 3, 2, 1, 0], stretch: null }, site);
+  assert.deepEqual(open.strips, [{ strip: 0, ranges: [[0, 4]], stretch: [1, 1], runs: 'against' }]);
+  assert.deepEqual(open.end, { light: -1, at: { x: 1, y: 2, z: 3 }, distance: 4 });
 });

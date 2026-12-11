@@ -45,8 +45,8 @@
 
 import { useSyncExternalStore } from 'react';
 import { act } from '../api/client.ts';
-import { CONFIRM_MS, randomID, type Outcome } from '../api/commands.ts';
-import type { RaisedDimmer, TryOnChange, TryOnLookSet } from '../api/types.gen.ts';
+import { CONFIRM_MS, randomID, type Outcome } from '../api/http.ts';
+import type { RaisedDimmer, TryOnChange, TryOnLookSet } from '../api/model.ts';
 import { WORDS } from './tryWords.ts';
 import { refuse, track, type Part } from './edits.ts';
 import { forget, frozen, putting, subscribePutting } from './putting.ts';

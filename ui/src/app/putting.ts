@@ -30,11 +30,11 @@
 
 import { useSyncExternalStore } from 'react';
 import { abandonEverywhere } from '../kit/press.ts';
-import { act, heardSince } from '../api/client.ts';
+import { act } from '../api/client.ts';
 import { refusedText as refusedWords } from './edits.ts';
-import { useMine } from '../api/mine.ts';
+import { useMine } from '../api/client.ts';
 import { store } from '../api/store.ts';
-import type { TryOn } from '../api/types.gen.ts';
+import type { TryOn } from '../api/model.ts';
 import { navigate } from './router.ts';
 import { WORDS } from '../words.ts';
 import { tryOnName } from './tryName.ts';
@@ -42,7 +42,7 @@ import { tryOnName } from './tryName.ts';
 export type Putting =
   | { kind: 'idle' }
   | { kind: 'putting'; id: string; only: boolean; name: string; expect: string; held: TryOn }
-  | { kind: 'checking'; id: string; only: boolean; name: string; expect: string; held: TryOn; since: number }
+  | { kind: 'checking'; id: string; only: boolean; name: string; expect: string; held: TryOn }
   | { kind: 'notOn'; id: string; only: boolean; name: string; expect: string; held: TryOn }
   /** changed: the version the refused press named, when the refusal was "changed". */
   | { kind: 'refused'; text: string; changed?: string }
@@ -78,7 +78,7 @@ function wentOn() {
 function check() {
   if (state.kind !== 'checking') return;
   const s = store.getSnapshot();
-  if (s.status.kind !== 'open' || !heardSince(state.since)) return;
+  if (s.status.kind !== 'open') return;
   if (!s.topics.mine?.tryon) wentOn();
   else set({ kind: 'notOn', id: state.id, only: state.only, name: state.name, expect: state.expect, held: state.held });
 }
@@ -117,7 +117,7 @@ export function putOn(held: TryOn, only: boolean, id?: string): void {
     if (out.kind === 'done') wentOn();
     else if (out.kind === 'refused' && out.code === 'changed') set({ kind: 'refused', text: WORDS.changed, changed: expect });
     else if (out.kind === 'refused') set({ kind: 'refused', text: refusedWords(out) });
-    else if (out.kind === 'unconfirmed') set({ kind: 'checking', id: sent.id, only, name, expect, held, since: Date.now() });
+    else if (out.kind === 'unconfirmed') set({ kind: 'checking', id: sent.id, only, name, expect, held });
     else set({ kind: 'restarted' });
   });
 }

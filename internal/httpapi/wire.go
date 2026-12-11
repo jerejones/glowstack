@@ -7,6 +7,7 @@ package httpapi
 import (
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/calibrate"
+	"github.com/jerejones/glowstack/internal/schedule"
 )
 
 // Wire is one value of every type the API sends or takes as JSON, for
@@ -17,7 +18,7 @@ var Wire = []any{
 	PresetList{}, SavedPreset{}, Description{},
 	LibShow{}, LibTravel{}, LibZone{}, LibController{},
 	WiringStrip{}, TravelValues{}, MeasuredAnchor{}, PlaceLights{}, PowerOverlay{},
-	calibrate.State{},
+	calibrate.State{}, schedule.Entry{}, ScheduleState{},
 	Why{}, Light{}, Status{}, Health{}, APIError{},
 	Update{}, HouseUpdate{}, SiteGen{}, ClientMessage{},
 }

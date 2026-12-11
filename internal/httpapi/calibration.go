@@ -86,7 +86,7 @@ func (api *API) calibrate(w http.ResponseWriter, r *http.Request) error {
 	if err := dec.Decode(&b); err != nil && !errors.Is(err, io.EOF) {
 		return errorf(http.StatusBadRequest, "request body: %v", err)
 	}
-	call := calibrate.Call{By: httpserver.Source(r), Since: since, Expect: b.Expect}
+	call := calibrate.Call{By: httpserver.Source(r), Since: since, Expect: b.Expect, Practice: api.opts.Practice}
 	op := api.cal.As(call)
 	if b.Wide {
 		op = api.cal.Wide(call)

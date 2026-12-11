@@ -34,7 +34,7 @@ import { Link } from './Link.tsx';
 import { feed, takes, type FeedShow } from '../api/feed.ts';
 import { GenChanged, loadGeometry, loadScene, loadSite } from '../api/site.ts';
 import { store } from '../api/store.ts';
-import type { Site } from '../api/types.gen.ts';
+import type { Site } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
 import type { House, LinkState, PickEvent, Picked, Prepared, SceneInput, ScreenPoint, SiteInfo } from '../house/house.ts';
 import type { Ink } from '../house/frame.ts';
@@ -783,7 +783,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
       L.deliver(token, o);
     });
     // After the load's own (fresh) request is made, so this shares it, never a stuck one it replaced.
-    loadSite(gen, boot).then((x) => (known = x), () => undefined);
+    loadSite(gen).then((x) => (known = x), () => undefined);
     return () => clearTimeout(slow);
   }, [renderer, loadFor, attempt]);
 
@@ -795,7 +795,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
   async function load(token: Token, h: House, fresh: boolean): Promise<Outcome<Site, Ready>> {
     let site: Site | null = null;
     try {
-      site = await loadSite(token.gen, token.boot, fresh);
+      site = await loadSite(token.gen, fresh);
       // Answered from a later generation than asked: the newer load will show it.
       if (site.gen !== token.gen) return { kind: 'stale' };
       if (site.scene.kind === 'none') return { kind: 'none', site };
@@ -807,7 +807,7 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
     } catch (err) {
       // A reload while loading (409): the load the reload started shows the site.
       if (err instanceof GenChanged) return { kind: 'stale' };
-      return { kind: 'failed', why: 'failed', site: site ?? (await loadSite(token.gen, token.boot).catch(() => null)) };
+      return { kind: 'failed', why: 'failed', site: site ?? (await loadSite(token.gen).catch(() => null)) };
     }
   }
 

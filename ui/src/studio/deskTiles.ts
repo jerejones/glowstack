@@ -10,7 +10,7 @@
 // has none that can be aimed, the phone's choice (phone/adjust.ts,
 // travelTiles, unchanged). Pure.
 
-import type { Travel } from '../api/types.gen.ts';
+import type { Travel } from '../api/model.ts';
 import { TRAVEL_ICON, travelTiles, type Tile } from '../kit/travels.ts';
 
 export function deskTiles(travels: readonly Travel[], current: string, house: string): Tile[] {

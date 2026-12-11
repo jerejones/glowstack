@@ -127,8 +127,6 @@ type App struct {
 	layers []*render.Layer
 	// Frame-loop only: what the frame being observed was rendered with.
 	observed Observed
-	// sampleNext asks the next frame to be a sample (RequestSample).
-	sampleNext atomic.Bool
 
 	// dataMu is the data gate (LockData, library.go).
 	dataMu sync.Mutex
@@ -278,13 +276,6 @@ func New(opts Options) (*App, error) {
 // goroutine. fn must be quick and must not keep buf after returning.
 func (a *App) OnFrame(fn func(clock.Frame, *render.Buffer)) { a.observers.add(fn) }
 
-// RequestSample asks for the next frame to be a sample, whole: drawn with
-// covered lights too (render.Compositor.DrawCovered), seen by the
-// observers as Sampled, and kept by the stage when it is an
-// output.Capturer. It costs that one frame the drawing of what is covered
-// and the copies.
-func (a *App) RequestSample() { a.sampleNext.Store(true) }
-
 // Observed is what a frame was rendered with.
 type Observed struct {
 	Snapshot
@@ -294,11 +285,7 @@ type Observed struct {
 	// Active is the house stack the frame was drawn from, top first,
 	// looks fading out included. It is the frame loop's: read it at once.
 	Active []stack.Active
-	// Sampled is set for a frame taken as a sample (RequestSample): its
-	// covered lights were drawn, and the stage keeps its Capture of frame
-	// Seq.
-	Sampled bool
-	Seq     uint64
+	Seq    uint64
 	// Version is the house version the frame was drawn at: its config,
 	// stack and dimmers.
 	Version HouseVersion
@@ -327,20 +314,10 @@ func (a *App) RenderFrame(f clock.Frame) error {
 	var stackVer uint64
 	a.active, stackVer = a.Stack.FrameVersion(f.Time, a.active[:0])
 	ver := HouseVersion{Gen: gen, Stack: stackVer, Dimmers: dimmersVer}
-	// A sample asked for is taken from this frame, whole: it is consumed
-	// here, at the frame's start, so the compositor draws covered lights,
-	// the observers see Sampled and the stage keeps its Capture, all for
-	// this one frame.
-	sampled := a.sampleNext.Swap(false)
-	comp.DrawCovered = sampled
 	a.layers = outputPath(f, eng, mappings, a.active, a.layers, comp, buf, stage, frames, func() {
-		comp.DrawCovered = false
-		a.observed = Observed{Snapshot: *snap, Compositor: comp, Active: a.active, Sampled: sampled, Seq: f.Seq, Version: ver}
+		a.observed = Observed{Snapshot: *snap, Compositor: comp, Active: a.active, Seq: f.Seq, Version: ver}
 		for _, fn := range a.observers.all() {
 			fn(f, buf)
-		}
-		if c, ok := stage.(output.Capturer); ok && sampled {
-			c.CaptureFrame()
 		}
 	})
 	var errs []error

@@ -10,8 +10,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Outcome } from '../api/commands.ts';
-import { createSender } from '../api/sender.ts';
+import type { Outcome } from '../api/http.ts';
+import { createSender } from '../api/drag.ts';
 import { createPresses, type Adapter } from '../kit/press.ts';
 import { createSetting } from '../kit/setting.ts';
 import { guarded } from './tryEdit.ts';
@@ -24,7 +24,7 @@ test("review 7, N3: a step already waiting behind the one in flight is retired a
   const fired: { v: number; locked: boolean }[] = [];
   const answers: ((o: Outcome) => void)[] = [];
   const sender = guarded(
-    createSender((v) => ({ id: 'x', fire: () => (fired.push({ v: v.brightness as number, locked: lockedFor() !== null }), { id: 'x', outcome: new Promise<Outcome>((ok) => answers.push(ok)) }) }), { gap: 0 }),
+    createSender((v) => ({ id: 'x', fire: () => (fired.push({ v: v.brightness as number, locked: lockedFor() !== null }), { id: 'x', outcome: new Promise<Outcome>((ok) => answers.push(ok)) }) })),
     { locked: () => lockedFor(), refused() {}, sending() {} },
   );
   const s = createSetting<number>(() => ({ send: (v, phase) => sender.set({ brightness: v }, phase) }));

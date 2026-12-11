@@ -5,9 +5,8 @@
 // The dimmers sheet (p-dimmers; slice P4b): the whole house, then each
 // zone, on top of each look's own brightness. These are mostly moved by
 // the home-automation system, so they are one tap from Tonight rather than
-// on it. A dimmer at 0% says who set it and when. A drag is one step for
-// Undo; the thumb keeps its value until the house holds it. When someone
-// else moves a dimmer its row pulses once and carries a tag for a minute.
+// on it. A dimmer at 0% says Off. A drag is one step for Undo; the thumb keeps
+// its value until the house holds it.
 // Nothing here is a power command: 0% is a dimmer, not off.
 
 import { Subject } from '../kit/subject.ts';
@@ -15,12 +14,8 @@ import { press } from '../api/client.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useLive } from './useLive.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
-import { Tag } from '../kit/Notes.tsx';
 import { Shape } from './Shape.tsx';
-import { clock } from '../words.ts';
 import { dimmerRows, type DimmerRow } from './dimmers.ts';
-import { tagText } from './others.ts';
-import { useMark } from './useOthers.ts';
 import { useSite } from './useSite.ts';
 import { KeyMark } from './KeyMark.tsx';
 import styles from './Dimmers.module.css';
@@ -34,10 +29,9 @@ const SAY = {
 };
 
 function Row({ row }: { row: DimmerRow }) {
-  const mark = useMark('dimmer', row.zone);
   const live = useLive(['zone'], Math.round(row.level * 100), (v, group, zone) => press('dimmer.set', { zone, level: v / 100 }, { group }), { things: [`dimmer:${row.zone}`] });
   return (
-    <li className={cx(styles.row, mark.pulse && styles.pulse)} data-zone={row.zone} data-pulse={mark.pulse || undefined}>
+    <li className={cx(styles.row)} data-zone={row.zone}>
       <div className={cx(styles.head)}>
         <p className={cx(styles.words)}>
           <span className={cx(text.h, styles.name)}>{row.name}</span>
@@ -50,12 +44,6 @@ function Row({ row }: { row: DimmerRow }) {
                 {row.mark && <KeyMark entry={row.mark} />}
                 {row.sub}
               </span>
-            </>
-          )}
-          {mark.tag && (
-            <>
-              {' '}
-              <Tag>{tagText({ label: mark.tag })}</Tag>
             </>
           )}
         </p>
@@ -76,7 +64,7 @@ export function Dimmers({ dense = false }: { /** At a desk, in a popover: the pa
   const strips = useTopic('strips');
   const site = useSite();
   if (!dimmers) return <Shape kind="list" />;
-  const rows = dimmerRows(dimmers, site, house?.zones, strips?.strips, clock);
+  const rows = dimmerRows(dimmers, site, house?.zones, strips?.strips);
   return (
     <div className={cx(styles.sheet)}>
       <p className={cx(dense ? text.m : text.b, styles.lead)}>{SAY.lead}</p>

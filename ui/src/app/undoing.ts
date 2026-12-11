@@ -12,7 +12,7 @@
 // that took this screen's steps. The line stays until this screen's undo
 // list next changes (lineStands), then goes.
 
-import { NOT_SENT, type Outcome } from '../api/commands.ts';
+import { NOT_SENT, type Outcome } from '../api/http.ts';
 import type { UndoState } from '../api/client.ts';
 import { CUT_LEAST, middleCut } from '../kit/cut.ts';
 import { refusedText } from './edits.ts';

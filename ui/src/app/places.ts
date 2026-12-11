@@ -8,7 +8,7 @@
 // matching rows flat, each with its zone in the second line. Pure, so
 // node --test runs it (places.test.ts).
 
-import type { House, Site, Strip } from '../api/types.gen.ts';
+import type { House, Site, Strip } from '../api/model.ts';
 import { count } from '../words.ts';
 
 export interface PlaceRow {

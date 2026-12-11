@@ -16,9 +16,9 @@
 import { nameOf } from '../app/placeAddress.ts';
 import { useMemo, useState } from 'react';
 import { ListBox, ListBoxItem } from 'react-aria-components';
-import type { Pattern } from '../api/types.gen.ts';
+import type { Pattern } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { useMine } from '../api/mine.ts';
+import { useMine } from '../api/client.ts';
 import { Link } from '../app/Link.tsx';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';

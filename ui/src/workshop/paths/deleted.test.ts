@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { UndoOf } from '../../api/types.gen.ts';
+import type { UndoOf } from '../../api/model.ts';
 import { afterDelete, deletedNotice, goneSays, UNDO_WHERE } from './deleted.ts';
 
 const mine = (id: string): UndoOf => ({ kind: 'travel', id, name: id === 'drift' ? 'Drift' : 'Fan' });

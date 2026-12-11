@@ -30,7 +30,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { keepPressed, type Keeping } from '../app/keepInView.ts';
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
-import type { Light, Site, Strip } from '../api/types.gen.ts';
+import { lightOf } from '../api/site.ts';
+import type { Light as WireLight } from '../api/types.gen.ts';
+import type { Light, Site, Strip } from '../api/model.ts';
 import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
@@ -51,7 +53,7 @@ import { WORDS } from '../app/tryWords.ts';
 import { aboutPlace, hereWords, lightAt, rungIndex, sample, stripOf, tapped } from './place.ts';
 import { CHECKING, useClaim } from '../app/claim.ts';
 import { placeLine } from '../app/why.ts';
-import type { Outcome } from '../api/commands.ts';
+import type { Outcome } from '../api/http.ts';
 import { outcomeText } from '../app/edits.ts';
 import { useNow } from '../app/useNow.ts';
 import { thumbFor } from './Tonight.tsx';
@@ -119,16 +121,16 @@ let lastFor: For = '10 min';
 const words = (out: Outcome) => outcomeText(out, SAY.unconfirmed) ?? '';
 
 /** useLight reads one light from the server; null while it loads, or the words when it can't. */
-function useLight(pixel: number | null, gen: number | undefined): Light | string | null {
+function useLight(pixel: number | null, site: Site | null): Light | string | null {
   const [got, setGot] = useState<Light | string | null>(null);
   useEffect(() => {
     setGot(null); // a place, or another light: nothing of the last light stays
-    if (pixel === null) return;
+    if (pixel === null || !site) return;
     let alive = true;
     fetch(apiURL(pageAPIBase(document), `lights/${pixel}`))
       .then(async (r) => {
         if (!r.ok) throw new Error(await r.text()); // read, or the request stays open
-        return (await r.json()) as Light;
+        return lightOf((await r.json()) as WireLight, site);
       })
       .then(
         (l) => alive && setGot(l),
@@ -137,7 +139,7 @@ function useLight(pixel: number | null, gen: number | undefined): Light | string
     return () => {
       alive = false;
     };
-  }, [pixel, gen]);
+  }, [pixel, site]);
   return pixel === null ? null : got;
 }
 
@@ -174,8 +176,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const library = useTopic('looks');
   const stripStates = useTopic('strips');
   const now = useNow();
-  const gen = useTopic('server')?.gen;
-  const light = useLight(pixel, gen);
+  const light = useLight(pixel, site ?? null);
   // One light's screen is named after its strip and number once known.
   const lightTitle = (() => {
     if (!site || typeof light !== 'object' || light === null || light.strip < 0) return null;

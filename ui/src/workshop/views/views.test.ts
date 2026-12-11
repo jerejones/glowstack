@@ -7,7 +7,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Site } from '../../api/types.gen.ts';
+import type { Site } from '../../api/model.ts';
 import type { ControllerHealth } from '../health.ts';
 import { halo, pathTo, startOpen, toggle, type ListRow } from './list.ts';
 import { cornersOf, measuredInk, measuredTitle, straightLine } from './measured.ts';

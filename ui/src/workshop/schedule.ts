@@ -15,7 +15,7 @@
 // The last row is what the home-automation system did, from the record of
 // what happened, never from what was planned.
 
-import type { AutomationChange, HouseLook, ScheduleNight, ScheduleSave, Site, TimedLook, TimedLookDraft, TimedRun } from '../api/types.gen.ts';
+import type { AutomationChange, HouseLook, ScheduleNight, ScheduleSave, Site, TimedLook, TimedLookDraft, TimedRun } from '../api/model.ts';
 import { joinNames } from '../app/placeLine.ts';
 
 const HOUR = 3600_000;

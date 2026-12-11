@@ -12,8 +12,8 @@
 // nothing. Nothing here sends anything by itself; Try again is the press it was given.
 
 import { followSave } from '../../api/client.ts';
-import type { Sent } from '../../api/commands.ts';
-import type { Known } from '../../api/known.ts';
+import type { Sent } from '../../api/http.ts';
+import type { Known } from '../../api/client.ts';
 import { settled, type PathAction } from './pathWords.ts';
 
 export interface PathLine {

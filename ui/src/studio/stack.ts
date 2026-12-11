@@ -34,7 +34,7 @@
 // on, worked out from the rows' places (structure, not light). Without a
 // try-on, what covers what is the house's own measure (`covered`).
 
-import type { Column, HouseLook, Site, StripState, TryOn, TryOnLook, Where } from '../api/types.gen.ts';
+import type { Column, HouseLook, Site, StripState, TryOn, TryOnLook, Where } from '../api/model.ts';
 import { placeLine } from '../app/placeLine.ts';
 import { timeLeft } from '../app/tonight.ts';
 import { clock } from '../words.ts';

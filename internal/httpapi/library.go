@@ -58,7 +58,7 @@ func (api *API) libPut(k library) handlerFunc {
 		if err != nil {
 			return errorf(http.StatusBadRequest, "request body: %v", err)
 		}
-		return api.libWrite(w, k, r.PathValue("id"), func(h app.Held) (func(), error) {
+		return api.libWrite(w, k, func(h app.Held) (func(), error) {
 			return k.put(api, h, httpserver.Source(r), r.PathValue("id"), body)
 		})
 	}
@@ -66,7 +66,7 @@ func (api *API) libPut(k library) handlerFunc {
 
 func (api *API) libDelete(k library) handlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		return api.libWrite(w, k, r.PathValue("id"), func(h app.Held) (func(), error) {
+		return api.libWrite(w, k, func(h app.Held) (func(), error) {
 			return k.del(api, h, httpserver.Source(r), r.PathValue("id"))
 		})
 	}
@@ -74,10 +74,7 @@ func (api *API) libDelete(k library) handlerFunc {
 
 // libWrite makes one change under the data gate and replies with the
 // library as it is after it.
-func (api *API) libWrite(w http.ResponseWriter, k library, id string, change func(app.Held) (func(), error)) error {
-	if id == "" {
-		return errorf(http.StatusBadRequest, "missing id")
-	}
+func (api *API) libWrite(w http.ResponseWriter, k library, change func(app.Held) (func(), error)) error {
 	h, unlock := api.app.LockData()
 	told, err := change(h)
 	unlock()
@@ -241,12 +238,15 @@ type LibZone struct {
 }
 
 func listZones(api *API, _ app.Held) (any, error) {
-	p := api.app.Current().Config.Places
+	return groupsOf(api.app.Current().Config.Places), nil
+}
+
+func groupsOf(p config.Places) []LibZone {
 	out := []LibZone{}
 	for _, g := range p.Groups {
 		out = append(out, LibZone{ID: g.ID, Name: p.Names[g.ID], Zones: slices.Clone(g.Places)})
 	}
-	return out, nil
+	return out
 }
 
 func putZone(api *API, h app.Held, by journal.By, id string, body []byte) (func(), error) {
@@ -300,6 +300,65 @@ func deleteZone(api *API, h app.Held, by journal.By, id string) (func(), error) 
 	}
 	delete(p.Names, id)
 	_, told, err := h.SetPlaces(app.PlacesWrite{Places: p, By: by, Text: "deleted zone " + id, IDs: []string{id}, Things: []string{id}, Words: "deleted"})
+	return told, err
+}
+
+// Other names and orders, kept with the places or the travels:
+//
+//	PUT /api/v1/places/{id}/also  ["doorstep"]  other names the place is found by ([] for none)
+//	PUT /api/v1/order/{id}        ["a", "b"]    the order given here: id is zones, places, groups or travels
+
+func putAlso(api *API, h app.Held, by journal.By, id string, body []byte) (func(), error) {
+	var also []string
+	if err := strictJSON(body, &also); err != nil {
+		return nil, err
+	}
+	for _, a := range also {
+		if strings.TrimSpace(a) == "" {
+			return nil, errorf(http.StatusBadRequest, "an other name can't be blank")
+		}
+	}
+	v := api.app.Current()
+	p := v.Config.Places.Clone()
+	if _, ok := v.Layout.Area(id); !ok && !slices.ContainsFunc(p.Groups, func(g config.PlaceGroup) bool { return g.ID == id }) {
+		return nil, errorf(http.StatusNotFound, "no place %q", id)
+	}
+	if len(also) == 0 {
+		delete(p.Also, id)
+	} else {
+		if p.Also == nil {
+			p.Also = map[string][]string{}
+		}
+		p.Also[id] = also
+	}
+	_, told, err := h.SetPlaces(app.PlacesWrite{Places: p, By: by, Text: "named " + id, IDs: []string{id}, Things: []string{id}, Words: "named"})
+	return told, err
+}
+
+func putOrder(api *API, h app.Held, by journal.By, kind string, body []byte) (func(), error) {
+	var ids []string
+	if err := strictJSON(body, &ids); err != nil {
+		return nil, err
+	}
+	cfg := api.app.Current().Config
+	if kind == "travels" {
+		t := cfg.Travels.Clone()
+		t.Order = ids
+		_, told, err := h.SetTravels(app.TravelsWrite{Travels: t, By: by, Text: "reordered travels", IDs: ids, Things: ids, Words: "moved"})
+		return told, err
+	}
+	p := cfg.Places.Clone()
+	switch kind {
+	case "zones":
+		p.Order.Zones = ids
+	case "places":
+		p.Order.Places = ids
+	case "groups":
+		p.Order.Groups = ids
+	default:
+		return nil, errorf(http.StatusNotFound, "no order %q: zones, places, groups or travels", kind)
+	}
+	_, told, err := h.SetPlaces(app.PlacesWrite{Places: p, By: by, Text: "reordered " + kind, IDs: ids, Things: ids, Words: "moved"})
 	return told, err
 }
 
@@ -367,6 +426,28 @@ func deleteTimed(api *API, h app.Held, by journal.By, id string) (func(), error)
 	}
 	d.Entries = slices.Delete(d.Entries, i, i+1)
 	return api.keepSchedule(h, by, d, id, "deleted timed look "+id)
+}
+
+// putLocation sets where the house is for the schedule (PUT
+// /api/v1/location, {latitude, longitude, time_zone}); null takes it
+// away, so glowstack.yaml's is used.
+func putLocation(api *API, h app.Held, by journal.By, _ string, body []byte) (func(), error) {
+	var where *schedule.Location
+	if err := strictJSON(body, &where); err != nil {
+		return nil, err
+	}
+	if where != nil {
+		if err := where.Check(); err != nil {
+			return nil, errorf(http.StatusBadRequest, "%v", err)
+		}
+	}
+	d, err := readSchedule(h)
+	if err != nil {
+		return nil, err
+	}
+	d = d.Clone()
+	d.Location = where
+	return api.keepSchedule(h, by, d, "location", "set where the house is")
 }
 
 func (api *API) keepSchedule(h app.Held, by journal.By, d schedule.Doc, id, text string) (func(), error) {

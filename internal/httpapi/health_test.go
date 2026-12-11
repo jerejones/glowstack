@@ -140,3 +140,34 @@ runs:
 		})
 	}
 }
+
+func TestPowerSummaryOutputsAndExpectedOff(t *testing.T) {
+	f := newFixture(t, nil)
+	v := f.app.Current()
+	p := powerSummary(output.PowerReport{
+		Scale:       0.5,
+		Controllers: []output.MeterReport{{Controller: "shed", MaxMA: 5000, RequestedMA: 8000, DrawnMA: 5000, Need: 0.625, Known: true}},
+		Outputs: []output.MeterReport{
+			{Controller: "shed", Output: 1, MaxMA: 4000, RequestedMA: 4000, DrawnMA: 4000, Need: 1},
+			{Controller: "shed", Output: 2, MaxMA: 2000, RequestedMA: 4000, DrawnMA: 2000, Need: 0.5},
+		},
+	}, v.Config)
+	c := p.Controllers[0]
+	if !c.Held || len(c.Outputs) != 2 {
+		t.Fatalf("controller = %+v", c)
+	}
+	if o := c.Outputs[0]; o.Held || o.FullMA != 484*57 {
+		t.Errorf("output 1 = %+v", o)
+	}
+	if o := c.Outputs[1]; !o.Held || o.RequestedMA != 4000 || o.FullMA != 120*57 {
+		t.Errorf("output 2 = %+v", o)
+	}
+
+	cfg := *v.Config
+	cfg.Places.ExpectedOff = []string{"yard"}
+	v.Config = &cfg
+	h := (&API{app: f.app}).health(v)
+	if !h.Controllers["yard"].ExpectedOff || h.Controllers["shed"].ExpectedOff {
+		t.Errorf("expected_off = %+v", h.Controllers)
+	}
+}

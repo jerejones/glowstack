@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { aboutPlace, hereWords, lightAt, sample, tapped } from './place.ts';
-import type { Strip } from '../api/types.gen.ts';
+import type { Strip } from '../api/model.ts';
 
 const look = (id: string, spans: [number, number][], mode: 'off' | 'mixes' = 'off') => ({
   id, name: id, look: id, see_through: { mode, amount: 1, gaps: mode !== 'off' },

@@ -28,8 +28,8 @@ import assert from 'node:assert/strict';
 import { createPresses, escapePress, type Adapter, type Effect, type PressEvent } from './press.ts';
 import { createSetting, FEED, type Phase } from './setting.ts';
 import { membershipPress } from './members.ts';
-import { createSender, under, type Lease } from '../api/sender.ts';
-import type { Outcome, Pressed } from '../api/commands.ts';
+import { createSender, under, type Lease } from '../api/drag.ts';
+import type { Outcome, Pressed } from '../api/http.ts';
 
 /** A pacing clock the test moves by hand (the sender's and the owner's timers). */
 function clock() {
@@ -74,7 +74,7 @@ function rig(opts: { onSend?: (v: number, phase: unknown) => void } = {}) {
       return { id: String(fired.length), outcome: new Promise<Outcome>((ok) => answers.push(ok)) };
     },
   });
-  const sender = createSender(press, c.pace);
+  const sender = createSender(press);
   const setting = createSetting<number>(() => ({
     send: (v, phase) => {
       opts.onSend?.(v, phase);
@@ -422,7 +422,6 @@ function list() {
         return { id: String(fired.length), outcome: new Promise<Outcome>((ok) => answers.push(ok)) };
       },
     }),
-    c.pace,
   );
   let server = { x: 0, y: 0 };
   const field = (k: 'x' | 'y') => {
@@ -553,16 +552,6 @@ test('review 6, S3: the permit voided after values were given, before any effect
   assert.equal(r.setting.active, false, 'the delivery that found the permit void ended the press, and its setting');
 });
 
-test('review 6, S3: the permit voided with a step held by the pacer: the pacer never hands it on', async () => {
-  const { r, void: voidIt } = permitRig();
-  r.move(1, 10); // fired
-  await r.answerOne(); // answered: nothing in flight, so the queue would send at once whatever it is handed
-  r.move(1, 20); // held by the pacer (within its gap)
-  voidIt();
-  await r.settle();
-  assert.deepEqual(r.fired, [10]);
-});
-
 test('review 6, S3: the link lost ends every press at the store\'s change, before its first subscriber is told', async () => {
   const { createStore } = await import('../api/store.ts');
   const r = rig();
@@ -687,7 +676,7 @@ function twoLooks() {
   const fired: { look: string; level: number }[] = [];
   const answers: ((o: Outcome) => void)[] = [];
   const senderOf = (look: string) =>
-    createSender((v): Pressed => ({ id: look, fire: () => (fired.push({ look, level: v.level as number }), { id: look, outcome: new Promise<Outcome>((ok) => answers.push(ok)) }) }), c.pace);
+    createSender((v): Pressed => ({ id: look, fire: () => (fired.push({ look, level: v.level as number }), { id: look, outcome: new Promise<Outcome>((ok) => answers.push(ok)) }) }));
   const senders = { a: senderOf('a'), b: senderOf('b') };
   let shownLook: 'a' | 'b' = 'a';
   // The latest render's send: what a binding must not follow.
@@ -775,7 +764,7 @@ test('review 7, S1: an ending while the claim is being made (a blur from the cla
   const doc = new EventTarget();
   const win = new EventTarget();
   const presses = createPresses({ doc, win, clock: c.owner });
-  const sender = createSender(() => ({ id: '0', fire: () => ({ id: '0', outcome: new Promise<Outcome>(() => {}) }) }), c.pace);
+  const sender = createSender(() => ({ id: '0', fire: () => ({ id: '0', outcome: new Promise<Outcome>(() => {}) }) }));
   let reenter = true;
   const phases: unknown[] = [];
   const s = createSetting<number>(() => ({

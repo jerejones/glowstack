@@ -26,7 +26,7 @@ import { useSetting, type Phase } from './useSetting.ts';
 import type { SendMeta } from './setting.ts';
 import { useKeepFocus, useMembers, useValueThings } from './members.ts';
 import { WholeList } from './WholeList.tsx';
-import type { Palette, Setting, Travel } from '../api/types.gen.ts';
+import type { Palette, Setting, Travel } from '../api/model.ts';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
 import { Button } from './Button.tsx';
 import { Choice } from './Choice.tsx';

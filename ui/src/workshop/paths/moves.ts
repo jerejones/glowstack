@@ -15,7 +15,7 @@
 // accepted one can be recovered. It marks nothing on the server and
 // changes no version or sequence: the server's draft is what it accepted.
 
-import type { Outcome } from '../../api/commands.ts';
+import type { Outcome } from '../../api/http.ts';
 
 /** A path's moves as this screen knows them: how many are unanswered, and the last not kept, in words. */
 export interface PathMoves {

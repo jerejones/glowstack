@@ -21,7 +21,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { act } from '../api/client.ts';
-import type { Site } from '../api/types.gen.ts';
+import type { Site } from '../api/model.ts';
 import { useTopic, useWorkshopTopic } from '../api/useTopic.ts';
 import { useCommitted } from '../kit/committed.ts';
 import { foreign, storeAttribution } from '../kit/members.ts';

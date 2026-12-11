@@ -27,7 +27,7 @@
 // moment on that row's place.
 
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
-import type { ShowView, ShowViewAct, ShowViewCue } from '../api/types.gen.ts';
+import type { ShowView, ShowViewAct, ShowViewCue } from '../api/model.ts';
 import { Guarded, useGated } from '../kit/control.tsx';
 import { useSetting, type HeldSetting, type Phase, type Setting } from '../kit/useSetting.ts';
 import { LOOK_DRAG } from '../app/looks.ts';

@@ -13,7 +13,7 @@
 // changed a show other than the one in view says which. Pure, so node
 // --test runs it as a table (undo.test.ts).
 
-import type { ShowEditOffer } from '../api/types.gen.ts';
+import type { ShowEditOffer } from '../api/model.ts';
 
 export type UndoKind = 'undo' | 'redo';
 

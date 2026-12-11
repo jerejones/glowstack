@@ -9,7 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Known } from '../../api/known.ts';
+import type { Known } from '../../api/client.ts';
 import { pathWords, tryAgain, type PathAction } from './pathWords.ts';
 
 const ACTIONS: PathAction[] = ['rename', 'duplicate', 'delete', 'restore', 'save', 'save.new', 'discard', 'order.up', 'order.down', 'handle'];

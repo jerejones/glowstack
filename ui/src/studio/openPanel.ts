@@ -8,7 +8,7 @@
 // decision 27 has it, and the server makes nothing of it: it was pressed
 // before the clear (its seq is below the clear's mark).
 
-import type { Sender } from '../api/sender.ts';
+import type { Sender } from '../api/drag.ts';
 
 // Every sender open on the try-on's edits: the panel's, and the chosen row's strip's and handles' in the stack
 // (WP9: one instance per subject, decision 31, each with its own sender).

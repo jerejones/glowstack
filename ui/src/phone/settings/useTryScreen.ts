@@ -14,11 +14,11 @@
 // version that holds it (decision 19), and none is sent while Put on is.
 
 import { useLayoutEffect, useMemo, useState } from 'react';
-import type { Outcome } from '../../api/commands.ts';
+import type { Outcome } from '../../api/http.ts';
 import { pressAct } from '../../api/client.ts';
-import { createSender, type Values } from '../../api/sender.ts';
+import { createSender, type Values } from '../../api/drag.ts';
 import { useSubjectOf } from '../../kit/subject.ts';
-import type { Pattern, Setting, Site } from '../../api/types.gen.ts';
+import type { Pattern, Setting, Site } from '../../api/model.ts';
 import type { Phase } from '../../kit/setting.ts';
 import type { Reading } from '../../kit/seeThrough.ts';
 import { lockedFor, useLock } from '../../app/lock.ts';

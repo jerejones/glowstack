@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Travel } from '../api/types.gen.ts';
+import type { Travel } from '../api/model.ts';
 import { travelTiles } from '../kit/travels.ts';
 import { deskTiles } from './deskTiles.ts';
 

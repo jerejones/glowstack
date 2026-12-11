@@ -10,7 +10,7 @@
 // your own (the raw patterns). Favorites comes first when there are any.
 // A search finds by name and by tag, whatever the chip.
 
-import type { LibraryLook } from '../api/types.gen.ts';
+import type { LibraryLook } from '../api/model.ts';
 import { count } from '../words.ts';
 
 /** The MIME type a look carries while dragged from Looks onto the house or show timeline. */

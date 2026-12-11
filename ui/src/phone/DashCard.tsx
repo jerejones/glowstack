@@ -26,7 +26,7 @@
 import { Subject } from '../kit/subject.ts';
 import { useLink } from '../api/connection.ts';
 import { lookRef } from '../app/lookRef.ts';
-import type { HouseLook } from '../api/types.gen.ts';
+import type { HouseLook } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { Link } from '../app/Link.tsx';
 import { PracticeBar } from '../app/PracticeBar.tsx';

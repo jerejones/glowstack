@@ -18,17 +18,15 @@
 // warm line), which moves the look at once. The menu has "Try it on this
 // screen first" and Eyes up; Eyes up is also beside Brightness.
 //
-// Someone else changing the look while it is open: the kit's notice at
-// the top, "Changed on {screen}", with Keep theirs and Put mine back
-// (conflict.settle). A look that ends while open: "That look is no longer
+// A look that ends while open: "That look is no longer
 // on" (Frame.tsx's Gone), and the id in the address is checked against
 // the house the same way.
 
 import { useValueThings } from '../kit/members.ts';
 import { useState } from 'react';
 import { act } from '../api/client.ts';
-import { useMine } from '../api/mine.ts';
-import type { HouseLook, Setting } from '../api/types.gen.ts';
+import { useMine } from '../api/client.ts';
+import type { HouseLook, Setting } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { ending, lockedFor } from '../app/lock.ts';
 import { closeTo, navigate } from '../app/router.ts';
@@ -53,7 +51,7 @@ import { Swatches, TravelTiles } from '../kit/Settings.tsx';
 import { errorFor, SettingRow } from '../kit/SettingsColumn.tsx';
 import { read, rowFor, sections, type Row } from '../kit/settings.ts';
 import { rowOf, rowWords } from '../kit/seeThrough.ts';
-import type { Outcome } from '../api/commands.ts';
+import type { Outcome } from '../api/http.ts';
 import { outcomeText } from '../app/edits.ts';
 import { useNow } from '../app/useNow.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
@@ -66,7 +64,6 @@ import { SaveDialog } from './CardControls.tsx';
 import { Gone, Waiting } from './settings/Frame.tsx';
 import { useLookScreen, type LookScreen } from './settings/useLookScreen.ts';
 import { visitGroup } from './settings/visit.ts';
-import { Conflict } from '../app/Conflict.tsx';
 import { thumbFor } from './Tonight.tsx';
 import styles from './Adjust.module.css';
 import text from '../styles/type.module.css';
@@ -111,7 +108,6 @@ export function Adjust() {
 }
 
 function AdjustLook({ d, look }: { d: LookScreen; look: HouseLook }) {
-  const id = look.id;
   const close = () => closeTo('');
   return (
     <div className={styles.screen}>
@@ -125,7 +121,6 @@ function AdjustLook({ d, look }: { d: LookScreen; look: HouseLook }) {
       <div className={styles.context}>
         <ContextLine />
       </div>
-      <Conflict group={visitGroup(id)} />
       <div className={styles.body}>
         <Brightness d={d} look={look} />
         {/* The look's main controls and travels come from the site document: until it is in, its loading

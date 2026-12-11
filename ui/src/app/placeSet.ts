@@ -17,7 +17,7 @@
 // caller offers nothing. So no edit made here can light, or leave dark,
 // a light the person did not move an end over.
 
-import type { PlaceRef, Site, Where } from '../api/types.gen.ts';
+import type { PlaceRef, Site, Where } from '../api/model.ts';
 
 /** A look's place: targets less except, by id (a place, a group, a zone's place, a strip's own). */
 export interface PlaceSet {
@@ -37,7 +37,7 @@ export interface Lookup {
 }
 
 /** lookupOf reads the site document: places, groups and strips' own places. */
-export function lookupOf(site: Pick<Site, 'places' | 'groups' | 'strips' | 'columns'>): Lookup {
+export function lookupOf(site: Pick<Site, 'places' | 'groups' | 'strips' | 'columns'> & Partial<Pick<Site, 'everything' | 'lights'>>): Lookup {
   const spans = new Map<string, Range[]>();
   const names = new Map<string, string>();
   for (const s of site.strips ?? []) {
@@ -57,6 +57,12 @@ export function lookupOf(site: Pick<Site, 'places' | 'groups' | 'strips' | 'colu
     names.set(p.id, p.name);
   }
   for (const c of site.columns ?? []) if (!names.has(c.place)) names.set(c.place, c.name);
+  // 'all' is the whole house: its place, else every light.
+  if (!spans.has('all')) {
+    const whole = site.everything ? spans.get(site.everything) : undefined;
+    if (whole || site.lights) spans.set('all', whole ?? [[0, site.lights! - 1]]);
+    names.set('all', (site.everything && names.get(site.everything)) || 'Everything');
+  }
   return {
     spans: (id) => spans.get(id) ?? null,
     name: (id) => names.get(id) ?? id,

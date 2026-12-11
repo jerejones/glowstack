@@ -19,8 +19,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { act } from '../api/client.ts';
-import type { Sent } from '../api/commands.ts';
-import type { Site, TimedLook } from '../api/types.gen.ts';
+import type { Sent } from '../api/http.ts';
+import type { Site, TimedLook } from '../api/model.ts';
 import { useLights } from '../app/LightsGate.tsx';
 import { Button, ButtonRow } from '../kit/Button.tsx';
 import { Guarded, useGated } from '../kit/control.tsx';

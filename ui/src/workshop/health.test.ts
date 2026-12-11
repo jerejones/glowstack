@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Site } from '../api/types.gen.ts';
+import type { Site } from '../api/model.ts';
 import { CONDITION_WHERE, POWER_SETTING, POWER_WHERE, WHERE_SET, keyWords, LEAVES, NOT_LATELY, rowWords, STRIP_LIST_PLAIN, stripList, setupLine, slowWords, overWords, SLOW_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, perSecond, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
 
 const NOW = Date.parse('2026-11-14T21:41:00Z');

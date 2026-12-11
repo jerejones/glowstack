@@ -4,8 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import type { AutomationChange, HouseLook, ScheduleNight, Site, TimedLook, TimedRun } from '../api/types.gen.ts';
+import type { AutomationChange, HouseLook, ScheduleNight, Site, TimedLook, TimedRun } from '../api/model.ts';
 import {
   addDays, axisOf, barsOf, daysOf, draftOf, formOf, formProblem, headOf, lengthWords, marksOf, nameSpot, newForm, nightNote, timeOf,
   layFlags, nightDateOf, rowFor, readClock, readPair, runWords, saveOf, statusOf, clockWords, timesOf, wall, whenOf,
@@ -217,9 +216,11 @@ test('the home-automation row: changes less than a minute apart are one mark, it
   assert.deepEqual(marksOf([], Z), []);
 });
 
-test('Save sends the timed look the form says; the page’s new one is the server test’s (testdata/schedule-page-save.json)', () => {
+test('Save sends the timed look the form says', () => {
   const f = { ...newForm('porch'), look: 'aurora-drift', startKind: 'at' as const, startAt: '18:00', endKind: 'for' as const, length: 60 };
-  const want = JSON.parse(readFileSync(new URL('../../../internal/uiapi/testdata/schedule-page-save.json', import.meta.url).pathname, 'utf8'));
+  const want = {
+    draft: { look: 'aurora-drift', place: 'porch', start: { at: '18:00' }, end: { for: '1 h' }, days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], brightness: null },
+  };
   assert.deepEqual(saveOf(f, null), want);
   // A change names the version it was made to.
   assert.deepEqual(saveOf(f, { id: 't3', rev: 'r9' }), { timed: 't3', expect: 'r9', draft: want.draft });

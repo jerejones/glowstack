@@ -50,20 +50,12 @@ var coreDomain = map[string]bool{
 }
 
 var surfaces = map[string]bool{
-	"httpapi":        true,
-	"calibrate":      true,
-	"ctl":            true,
-	"fakewled":       true,
-	"httpserver":     true,
-	"uiapi":          true,
-	"uiapi/claim":    true,
-	"uiapi/describe": true,
-	"uiapi/health":   true,
-	"uiapi/hub":      true,
-	"uiapi/power":    true,
-	"uiapi/site":     true,
-	"uiapi/wire":     true,
-	"wled":           true,
+	"httpapi":    true,
+	"calibrate":  true,
+	"ctl":        true,
+	"fakewled":   true,
+	"httpserver": true,
+	"wled":       true,
 }
 
 // otherInternal lists non-domain, non-surface internal packages so
@@ -71,7 +63,6 @@ var surfaces = map[string]bool{
 var otherInternal = map[string]bool{
 	"app":           true,
 	"httpapi/tsgen": true,
-	"uiapi/tsgen":   true,
 }
 
 func walkInternalGo(t *testing.T, mode parser.Mode, fn func(pkg, rel string, fset *token.FileSet, file *ast.File)) {
@@ -141,20 +132,6 @@ func TestGoPackageLayering(t *testing.T) {
 			if pkg == "httpserver" && surfaces[target] {
 				t.Errorf("%s: httpserver must not import surface package %q", rel, target)
 			}
-			if (pkg == "uiapi" || strings.HasPrefix(pkg, "uiapi/")) && target == "httpapi" {
-				t.Errorf("%s: %s must not import httpapi; extract shared domain logic instead", rel, pkg)
-			}
-			if pkg == "httpapi" && (target == "uiapi" || strings.HasPrefix(target, "uiapi/")) {
-				t.Errorf("%s: httpapi must not import %s; extract shared domain logic instead", rel, target)
-			}
-			// tsgen generates the UI's types from uiapi's: it is the one
-			// subpackage that reads its parent.
-			if strings.HasPrefix(pkg, "uiapi/") && pkg != "uiapi/tsgen" && target == "uiapi" {
-				t.Errorf("%s: uiapi subpackage %q must not import parent uiapi", rel, pkg)
-			}
-			if pkg == "uiapi/wire" && target != "calibrate" {
-				t.Errorf("%s: uiapi/wire must remain a leaf DTO package; unexpected import %q", rel, target)
-			}
 			if pkg == "httpapi" && target == "wled" {
 				t.Errorf("%s: httpapi must not import wled; use shared app helpers instead", rel)
 			}
@@ -180,7 +157,6 @@ func TestCanonicalHTTPHelpers(t *testing.T) {
 	checked := map[string]bool{
 		"calibrate": true,
 		"httpapi":   true,
-		"uiapi":     true,
 	}
 	walkInternalGo(t, 0, func(pkg, rel string, _ *token.FileSet, file *ast.File) {
 		if !checked[pkg] {
@@ -361,7 +337,6 @@ func TestStorageWritesThroughStore(t *testing.T) {
 	allowed := map[string]bool{
 		"httpapi/tsgen": true,
 		"storage":       true,
-		"uiapi/tsgen":   true,
 	}
 	forbidden := map[string]bool{
 		"WriteFile":  true,

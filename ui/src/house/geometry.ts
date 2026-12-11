@@ -2,8 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The light table, GET /api/ui/v1/geometry (docs/architecture.md, "The
-// new UI"; uiapi geometry.go). Little-endian: "GSG1", u32 generation, u32
+// The light table, GET /api/v1/geometry (httpapi site.go). Little-endian: "GSG1", u32 generation, u32
 // light count, u32 strip count, then 16 bytes a light in global-id order:
 // x, y, z as f32 meters (Z up; NaN where the position is not known), the
 // strip's index in the site document as u16 (0xffff for a light on no

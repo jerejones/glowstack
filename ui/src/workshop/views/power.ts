@@ -20,7 +20,7 @@
 // where it is read (a card, a phone row, a figure on the house); the total
 // of now leaves them out and says so (review 1, M5). Pure (views.test.ts).
 
-import type { Site } from '../../api/types.gen.ts';
+import type { Site } from '../../api/model.ts';
 import type { ControllerHealth, Health } from '../health.ts';
 import { ramp, type RGB } from './path.ts';
 import { count } from '../../words.ts';

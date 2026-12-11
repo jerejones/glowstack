@@ -6,9 +6,7 @@
 // thing (a look on the house, a health number). A card is not a control:
 // what is pressable inside it is its own control. `compact` is the desk's
 // 14 px radius card on the state sheet. `chosen` is "where I am" (the
-// selected card): a firmer hairline, no check. `pulse` runs the one pulse
-// of a card someone else changed (--dur-pulse; off under reduced motion).
-// `leaving` collapses a card taken off (--dur-collapse); the screen removes
+// selected card): a firmer hairline, no check. `leaving` collapses a card taken off (--dur-collapse); the screen removes
 // it after collapseMs() (styles/motion.ts), which is 0 under reduced
 // motion, so nothing waits for a transitionend that never comes.
 
@@ -20,7 +18,6 @@ export function Card({
   children,
   compact = false,
   chosen = false,
-  pulse = false,
   leaving = false,
   label,
   className,
@@ -28,14 +25,13 @@ export function Card({
   children: ReactNode;
   compact?: boolean;
   chosen?: boolean;
-  pulse?: boolean;
   leaving?: boolean;
   /** Its name for assistive technology, when it is a region of its own. */
   label?: string | undefined;
   className?: string | undefined;
 }) {
   return (
-    <div className={cx(styles.card, compact && styles.compact, chosen && styles.chosen, pulse && styles.pulse, leaving && styles.leaving, className)} {...(label ? { role: 'group', 'aria-label': label } : {})}>
+    <div className={cx(styles.card, compact && styles.compact, chosen && styles.chosen, leaving && styles.leaving, className)} {...(label ? { role: 'group', 'aria-label': label } : {})}>
       {children}
     </div>
   );

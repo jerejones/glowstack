@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { House, Library, Site, Travel } from '../../api/types.gen.ts';
+import type { House, Library, Site, Travel } from '../../api/model.ts';
 import { changedOnAnother, checkName, chosenOf, deleteQuestion, listed, moves, nextName, orphans, reach, reachOfView, restoreQuestion, rowLines, saveQuestion, source, usesOf } from './paths.ts';
 
 const HOUSE = { looks: [

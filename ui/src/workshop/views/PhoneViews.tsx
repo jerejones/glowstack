@@ -27,7 +27,7 @@ import { Link } from '../../app/Link.tsx';
 import { VIEWS, viewName } from '../../app/routes.ts';
 import { Heading } from '../../app/Screens.tsx';
 import { Shape } from '../../app/Shape.tsx';
-import type { Site } from '../../api/types.gen.ts';
+import type { Site } from '../../api/model.ts';
 import { Icon } from '../../kit/Icon.tsx';
 import { moreOf, startFor } from '../../kit/chipRow.ts';
 import { vars } from '../../styles/vars.ts';
@@ -103,7 +103,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
   const colors = useMemo(() => viewColors(), []);
   const path = site ? pathOf(site, query.path, lastPath()) : null;
   const pathAsk = path && (view === 'travel' || view === 'stretch') ? { path: path.id } : null;
-  const { pv, error: pathError, retry: pathRetry } = usePathView(pathAsk, site?.gen ?? 0);
+  const { pv, error: pathError, retry: pathRetry } = usePathView(pathAsk, site ?? null);
   const [paths, setPaths] = useState(false);
   useEffect(() => remember({ view }), [view]);
   // The chosen chip in view in its row (the row scrolls sideways), whenever the screen opens or the view changes: once the

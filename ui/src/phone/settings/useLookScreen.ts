@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { forgetSite, loadSite } from '../../api/site.ts';
 import { store } from '../../api/store.ts';
-import type { Pattern, Setting, Site } from '../../api/types.gen.ts';
+import type { Pattern, Setting, Site } from '../../api/model.ts';
 import { useTopic } from '../../api/useTopic.ts';
 import type { Reading } from '../../kit/seeThrough.ts';
 import { useSubjectOf } from '../../kit/subject.ts';

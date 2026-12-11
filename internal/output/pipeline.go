@@ -57,10 +57,6 @@ type Pipeline struct {
 	mu     sync.Mutex
 	report PowerReport
 	scales LightScales // Scale and Need rewritten each frame, under mu
-	// captured is the last frame kept for a Capturer, under mu; capNext
-	// asks Process to keep the next (frame goroutine only).
-	captured *Capture
-	capNext  bool
 	// stripsWanted asks the next frame for each strip's estimate (WP16,
 	// RequestStrips): only that frame makes the pass over its lights, so
 	// the frames between pay one load and nothing else.
@@ -496,11 +492,6 @@ func (p *Pipeline) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
 	}
 
 	// 3. Scale, dither and quantise.
-	var capture *Capture
-	if p.capNext {
-		p.capNext = false
-		capture = p.startCapture(f.Seq)
-	}
 	when := frameTime(f)
 	lowest := 1.0
 	for i := range out {
@@ -546,9 +537,6 @@ func (p *Pipeline) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
 		p.stripPass(out)
 	}
 	p.publish(when, lowest, strips)
-	if capture != nil {
-		p.finishCapture(capture, out)
-	}
 }
 
 // stripPass sums, for each strip, what its lights drew this frame after

@@ -17,14 +17,14 @@
 //     line saying why at the control that made it.
 
 import { useLayoutEffect, useState } from 'react';
-import type { Outcome } from '../../api/commands.ts';
+import type { Outcome } from '../../api/http.ts';
 import type { Phase } from '../../kit/setting.ts';
 import { visitGroup } from './visit.ts';
 import { press } from '../../api/client.ts';
-import type { HouseLook } from '../../api/types.gen.ts';
+import type { HouseLook } from '../../api/model.ts';
 import { useTopic } from '../../api/useTopic.ts';
 import { outcomeText } from '../../app/edits.ts';
-import { createSender, type Values } from '../../api/sender.ts';
+import { createSender, type Values } from '../../api/drag.ts';
 import { useSubjectOf } from '../../kit/subject.ts';
 
 

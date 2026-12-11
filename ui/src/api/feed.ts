@@ -3,109 +3,110 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Frames, from the socket straight to whatever draws them (the house),
-// never through React or the store (plan 3.4). The feed also asks the
-// server for frames: at the rate the pictures on screen want, none while
-// the page is hidden (plan 3.2: "The client subscribes at 0 fps when
-// hidden"), and none when no picture wants them. Pure apart from the
-// connection it is given, so node --test runs it.
+// never through React or the store. The feed also says what the pictures
+// on screen want: the frame rate (0 while the page is hidden or nothing
+// wants frames) and which frames, the house's, this screen's try-on, or
+// one show's preview. Pure apart from what it is attached to, so node
+// --test runs it.
 
 import type { Frame } from './frames.ts';
-import type { Watch } from './socket.ts';
-import type { FrameWatch, WatchingMessage } from './types.gen.ts';
+import type { FrameWatch, WatchingMessage } from './model.ts';
 
-/** The most frames a second the server sends (plan 3.2). */
+/** The most frames a second a picture asks for. */
 export const MAX_FPS = 20;
 
 export type Sink = (frame: Frame, watching: WatchingMessage) => void;
 
-/**
- * What a picture asks for: the house's frames, this screen's own (its try-on), or the rehearsal of one show
- * (decision 32: a feed is named by what a screen watches; the show editor's pictures, of the show in view).
- */
+/** What a picture asks for: the house's frames, this screen's own (its try-on), or one show's preview. */
 export type FeedShow = 'mine' | 'house' | { rehearsal: string };
 
-/** isRehearsal says whether a picture asks for a show's rehearsal. */
 const ofShow = (s: FeedShow): string | null => (typeof s === 'object' ? s.rehearsal : null);
 
-/**
- * takes says whether a picture asking for show takes frames the server says hold w: a rehearsal picture only its
- * own show's rehearsal (no frame of an old subscription, or of another show, paints it), and the studio's and the
- * phone's pictures anything but a rehearsal (the house's while held, as before).
- */
+/** takes says whether a picture asking for show takes frames that hold w. */
 export function takes(show: FeedShow, w: WatchingMessage): boolean {
   const of = ofShow(show);
   if (of !== null) return w.show === 'rehearsal' && w.of === of;
   return w.show !== 'rehearsal';
 }
 
+/** What the feed asks of the socket. */
+export interface FeedLink {
+  rate(fps: number): void;
+  show(show: FeedShow): void;
+}
+
 export interface Feed {
-  /** From the socket: a frame, and what the frames hold. */
+  /** From the socket: a frame. */
   frame(f: Frame): void;
-  watching(w: WatchingMessage): void;
-  /** attach gives the feed the connection's watch, and asks for what is wanted. */
-  attach(watch: (w: Watch) => void): void;
-  /**
-   * want asks for frames at fps for as long as it is subscribed; it gets
-   * every frame that arrives meanwhile. show "mine" asks for this screen's
-   * own feed (its try-on, frames flagged as this screen's only) while any
-   * picture wants it; else the house's.
-   */
+  /** The site's light count and generation, so a frame says which lights it holds. */
+  site(lights: number, gen: number): void;
+  attach(link: FeedLink): void;
   want(fps: number, sink: Sink, show?: FeedShow): () => void;
-  /** show changes what a picture already subscribed asks for (Hold to see what's on now). */
   show(id: () => void, show: FeedShow): void;
-  /** setHidden: the page is hidden (0 frames a second) or shown again. */
   setHidden(hidden: boolean): void;
-  /** last is the newest frame and what it holds, for a picture that starts after it came (it asks takes() of it). */
   last(): { frame: Frame; watching: WatchingMessage } | null;
-  /** asked is the frames part of the last watch sent: null for none. */
   asked(): FrameWatch | null;
 }
 
 export function createFeed(): Feed {
-  let send: ((w: Watch) => void) | null = null;
+  let link: FeedLink | null = null;
   let hidden = false;
-  let watching: WatchingMessage | null = null;
+  let lights = 0;
+  let gen = 0;
   let latest: { frame: Frame; watching: WatchingMessage } | null = null;
   const wants = new Map<number, { fps: number; sink: Sink; show: FeedShow }>();
   const ids = new Map<() => void, number>();
   let nextId = 1;
-  let sent: string | undefined;
   let asked: FrameWatch | null = null;
+  let sentRate = -1;
+  let sentShow = '"house"';
 
-  const update = () => {
-    if (!send) return;
-    let fps = 0;
-    let show: 'mine' | 'house' = 'house';
-    // A page has one feed: a show's rehearsal while a picture wants one (the newest asked), else this screen's own
-    // while one wants it, else the house's.
-    let of: string | null = null;
+  const current = (): FeedShow => {
+    let show: FeedShow = 'house';
     for (const w of wants.values()) {
-      fps = Math.max(fps, w.fps);
+      if (ofShow(w.show) !== null) return w.show;
       if (w.show === 'mine') show = 'mine';
-      const r = ofShow(w.show);
-      if (r !== null) of = r;
     }
-    fps = Math.min(MAX_FPS, fps);
-    const frames: FrameWatch | null = wants.size === 0 ? null : of !== null ? { fps: hidden ? 0 : fps, show: 'rehearsal', of, areas: null } : { fps: hidden ? 0 : fps, show, areas: null };
-    const key = JSON.stringify(frames);
-    // Nothing asked for yet: the socket's own default (no frames) stands.
-    if (key === sent || (sent === undefined && frames === null)) return;
-    sent = key;
-    asked = frames;
-    send({ topics: null, frames });
+    return show;
+  };
+  const update = () => {
+    let fps = 0;
+    for (const w of wants.values()) fps = Math.max(fps, w.fps);
+    fps = hidden ? 0 : Math.min(MAX_FPS, fps);
+    const show = current();
+    const of = ofShow(show);
+    asked = wants.size === 0 ? null : of !== null ? { fps, show: 'rehearsal', of, areas: null } : { fps, show: show as 'mine' | 'house', areas: null };
+    if (!link) return;
+    if (fps !== sentRate) link.rate((sentRate = fps));
+    const key = JSON.stringify(show);
+    if (key !== sentShow) {
+      sentShow = key;
+      link.show(show);
+    }
+  };
+  const watching = (): WatchingMessage => {
+    const show = current();
+    const of = ofShow(show);
+    return {
+      type: 'watching', gen, topics: null, fps: asked?.fps ?? 0, show: of !== null ? 'rehearsal' : show === 'mine' ? 'mine' : 'house',
+      ...(of !== null ? { of } : {}), count: lights, ranges: lights > 0 ? [[0, lights - 1]] : [], unknown: null,
+    };
   };
 
   return {
     frame(f) {
-      if (!watching) return; // nothing says what it holds yet
-      latest = { frame: f, watching };
-      for (const w of wants.values()) if (takes(w.show, watching)) w.sink(f, watching);
+      const w = watching();
+      latest = { frame: f, watching: w };
+      for (const x of wants.values()) if (takes(x.show, w)) x.sink(f, w);
     },
-    watching(w) {
-      watching = w;
+    site(n, g) {
+      lights = n;
+      gen = g;
     },
-    attach(watch) {
-      send = watch;
+    attach(l) {
+      link = l;
+      sentRate = -1;
+      sentShow = '"house"';
       update();
     },
     want(fps, sink, show = 'house') {

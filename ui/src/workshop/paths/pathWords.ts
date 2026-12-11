@@ -12,7 +12,7 @@
 // the server's list of writes (api/known.ts): found, it was done and nothing
 // is said; not found, it is not known, and stays so. Pure (pathWords.test.ts).
 
-import type { Known } from '../../api/known.ts';
+import type { Known } from '../../api/client.ts';
 
 /** Every save on Travel paths, by what the person was doing. */
 export type PathAction =

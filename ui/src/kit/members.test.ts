@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { covers, foreign, memberKey } from './members.ts';
-import type { Touch } from '../api/types.gen.ts';
+import type { Touch } from '../api/model.ts';
 import { abandonWithin, createPresses, pressesWithin, type Adapter } from './press.ts';
 
 

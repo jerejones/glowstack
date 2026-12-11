@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Outcome } from '../../api/commands.ts';
+import type { Outcome } from '../../api/http.ts';
 import { createMoves, goneWords } from './moves.ts';
 
 const answer = () => {

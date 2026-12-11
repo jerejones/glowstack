@@ -6,7 +6,7 @@
 // S30): "10 min", "1 h", "for 2 hours", "until 10pm", "until 22:00", so
 // any length is reachable. Pure.
 
-import type { LifetimeSet } from '../api/types.gen.ts';
+import type { LifetimeSet } from '../api/model.ts';
 
 export const TIME_HINT = 'A length or an end time: 45 min, 2 h, until 10pm.';
 

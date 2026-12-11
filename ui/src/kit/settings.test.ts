@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Setting } from '../api/types.gen.ts';
+import type { Setting } from '../api/model.ts';
 import { covered, humanize, labelFor, lengthScale, read, readStops, releaseOnly, rowFor, scale, sections, speedScale, steady } from './settings.ts';
 
 // The settings every look has, and three patterns, as the large fictional

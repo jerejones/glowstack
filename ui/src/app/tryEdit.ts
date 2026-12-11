@@ -19,8 +19,8 @@
 //     is locked) becomes the gesture's 'cancel' (nothing more of it goes,
 //     and what of it waits is retired), and its control says why.
 
-import type { TryOnLook } from '../api/types.gen.ts';
-import type { Sender, Values } from '../api/sender.ts';
+import type { TryOnLook } from '../api/model.ts';
+import type { Sender, Values } from '../api/drag.ts';
 import type { Phase } from '../kit/setting.ts';
 
 export interface Guard {

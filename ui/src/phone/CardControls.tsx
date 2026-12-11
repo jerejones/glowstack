@@ -24,7 +24,7 @@ import { useSubjectOf } from '../kit/subject.ts';
 import { useState } from 'react';
 import { act, press } from '../api/client.ts';
 import { outcomeText } from '../app/edits.ts';
-import type { HouseLook } from '../api/types.gen.ts';
+import type { HouseLook } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { hrefFor, navigate } from '../app/router.ts';
 import { pathTo } from '../app/routes.ts';

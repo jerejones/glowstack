@@ -14,7 +14,7 @@
 // d-show draws (M2 review 2, note 4).
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
-import type { ShowView, ShowViewAct, ShowViewCue, Site } from '../api/types.gen.ts';
+import type { ShowView, ShowViewAct, ShowViewCue, Site } from '../api/model.ts';
 import { Button } from '../kit/Button.tsx';
 import { Choice } from '../kit/Choice.tsx';
 import { TextField } from '../kit/TextField.tsx';
@@ -32,7 +32,7 @@ import { joinNames, type PutOnGate, type PutOnWhy } from './closure.ts';
 import { footOf, ON_HOUSE_WORDS } from './onhouse.ts';
 import { NAME_WORDS, type NameSays } from './name.ts';
 import { useTopic } from '../api/useTopic.ts';
-import type { Outcome } from '../api/commands.ts';
+import type { Outcome } from '../api/http.ts';
 import type { SendMeta } from '../kit/setting.ts';
 import { clockText, parseClock } from './timeline.ts';
 import { leave, type Leave } from './typed.ts';

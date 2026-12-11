@@ -85,26 +85,23 @@ test('kept in the device\'s record beside its other settings, per site: a change
     removeEventListener() {},
   };
   try {
-    setDevice({ name: 'Den tablet' });
-    changeChoice('http://a.example/api/ui/v1/', (c) => choose(MODEL, c, 'walls faces', false));
-    changeChoice('http://b.example/api/ui/v1/', (c) => choose(MODEL, c, 'trim', true));
+    changeChoice('http://a.example/api/v1/', (c) => choose(MODEL, c, 'walls faces', false));
+    changeChoice('http://b.example/api/v1/', (c) => choose(MODEL, c, 'trim', true));
     setDevice({ tryFirst: true });
     const rec = JSON.parse(mem.get(DEVICE_KEY)!);
-    assert.deepEqual(rec.layers, { 'http://a.example/api/ui/v1/': { 'walls faces': false }, 'http://b.example/api/ui/v1/': { trim: true } });
-    assert.equal(rec.name, 'Den tablet');
+    assert.deepEqual(rec.layers, { 'http://a.example/api/v1/': { 'walls faces': false }, 'http://b.example/api/v1/': { trim: true } });
     assert.equal(device().tryFirst, true);
     // One site's choice put back leaves the other's.
-    changeChoice('http://a.example/api/ui/v1/', () => ({}));
-    assert.deepEqual(JSON.parse(mem.get(DEVICE_KEY)!).layers, { 'http://b.example/api/ui/v1/': { trim: true } });
-    assert.deepEqual(choiceFor('http://a.example/api/ui/v1/'), {});
-    assert.equal(JSON.parse(mem.get(DEVICE_KEY)!).name, 'Den tablet');
+    changeChoice('http://a.example/api/v1/', () => ({}));
+    assert.deepEqual(JSON.parse(mem.get(DEVICE_KEY)!).layers, { 'http://b.example/api/v1/': { trim: true } });
+    assert.deepEqual(choiceFor('http://a.example/api/v1/'), {});
   } finally {
     delete g['window'];
   }
 });
 
 test('review 1, M1: a page with no picture still hears another window, and a switch changes the choice storage holds, never an older copy', () => {
-  const SITE = 'http://c.example/api/ui/v1/';
+  const SITE = 'http://c.example/api/v1/';
   const mem = new Map<string, string>();
   const heard: ((e: { key: string | null }) => void)[] = [];
   let refuse = false;

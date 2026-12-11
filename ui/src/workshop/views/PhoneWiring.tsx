@@ -14,7 +14,7 @@ import { navigate } from '../../app/router.ts';
 import { Button as KitButton } from '../../kit/Button.tsx';
 import { IconButton } from '../../kit/IconButton.tsx';
 import { calibrateIt, SAY as SAY_CAL } from '../calibrate/cal.ts';
-import type { Site } from '../../api/types.gen.ts';
+import type { Site } from '../../api/model.ts';
 import { StateSample } from './Badge.tsx';
 import { useClaim } from '../../app/claim.ts';
 import type { Health } from '../health.ts';

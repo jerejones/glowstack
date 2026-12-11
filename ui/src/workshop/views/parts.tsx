@@ -13,7 +13,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
-import type { PathView, Site, StripProgress, Travel } from '../../api/types.gen.ts';
+import type { PathView, Site, StripProgress, Travel } from '../../api/model.ts';
 import type { Ink } from '../../house/frame.ts';
 import type { ScreenPoint } from '../../house/house.ts';
 import type { Vec } from '../../house/camera.ts';

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Setting } from '../api/types.gen.ts';
+import type { Setting } from '../api/model.ts';
 import { axisOf, brightnessAt, mainRate, problemLine, rateAt, rateValue, rateWords, stepRate, writeRateValue } from './eyesup.ts';
 
 const s = (name: string, type: string, def?: unknown): Setting => ({ name, type, default: def }) as Setting;

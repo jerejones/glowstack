@@ -36,9 +36,9 @@ import { Button as AriaButton } from 'react-aria-components';
 import { act, pressAct } from '../api/client.ts';
 import { Reasoned, ShareReason } from '../kit/control.tsx';
 import { useLink } from '../api/connection.ts';
-import { useLostTryOn, useMine } from '../api/mine.ts';
+import { useMine } from '../api/client.ts';
 import { restColors } from '../api/thumbs.ts';
-import type { LookRef, TryOnLook } from '../api/types.gen.ts';
+import type { LookRef, TryOnLook } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { useLive } from '../app/useLive.ts';
@@ -69,7 +69,6 @@ import { forget, putOn, refusedText, usePutting, useShownTryOn } from '../app/pu
 import { alsoLine, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeSheet, timeWords, tryOnName, UNTIL_KEY, atOf, unlit } from '../app/tryon.ts';
 import { useSite } from '../app/useSite.ts';
 import { endWords, houseTime, movedWords, phoneZone } from '../app/wallEnd.ts';
-import { serverNow } from '../api/serverClock.ts';
 import { settingsPart } from './settings/useTryScreen.ts';
 import styles from './TryOn.module.css';
 import text from '../styles/type.module.css';
@@ -91,15 +90,13 @@ export function TimeRows() {
   // Every hook first: the try-on can go while the sheet is open (a restart, another tab), and the
   // sheet then draws its other state, never a different number of hooks (WP7 review 1, R2).
   const shown = useShownTryOn();
-  const lost = useLostTryOn();
   const lock = useLock();
   const [at, setAt] = useState<string | null>(null);
   const [why, setWhy] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   // The house's zone, from the server, so the field says whose clock it is on before any end is set.
   const siteZone = useTopic('server')?.zone || null;
-  const sheet = timeSheet(shown?.looks, item, lost.name);
-  if (sheet.kind === 'lost') return <p className={cx(text.b, styles.sheetBody)} role="status">{WORDS.tryOnLostNamed(sheet.name)}</p>;
+  const sheet = timeSheet(shown?.looks, item);
   if (sheet.kind === 'none')
     return (
       <div className={styles.sheetBody}>
@@ -189,7 +186,7 @@ export function TimeRows() {
 
 /** endsWords is a sentence's time token: the house's reading of its end when it has one (app/wallEnd.ts), else how long. */
 function endsWords(look: TryOnLook): string {
-  return look.ends ? `until ${endWords(look.ends, phoneZone(), serverNow())}` : timeWords(look.lifetime, clock);
+  return look.ends ? `until ${endWords(look.ends, phoneZone(), Date.now())}` : timeWords(look.lifetime, clock);
 }
 
 /** Hold to see what's on now: the house's own frames while held, the try-on again on release. */
@@ -402,7 +399,6 @@ export function TryOnScreen({ query, under = false }: { query: Record<string, st
   const mine = useMine();
   const server = useTopic('server');
   const link = useLink();
-  const lostTryOn = useLostTryOn();
   const seed = useSeed(query);
   const put = usePutting();
   const edits = useEdits();
@@ -451,14 +447,13 @@ export function TryOnScreen({ query, under = false }: { query: Record<string, st
   }
 
   if (!tryon || looks.length === 0) {
-    const lost = put.kind === 'restarted' || lostTryOn.name !== null;
     return (
       <div className={styles.screen}>
         {top}
         <Reasoned reason={lock} block className={cx(styles.lockWrap)} lineId={lockLine}>
           {() => (
         <div className={styles.nothing}>
-          {seed.error ? <Notice tone="bad">{seed.error}</Notice> : lost ? <Notice tone="bad">{put.kind === 'restarted' ? WORDS.restartedPending : WORDS.tryOnLostNamed(lostTryOn.name ?? '')}</Notice> : null}
+          {seed.error ? <Notice tone="bad">{seed.error}</Notice> : put.kind === 'restarted' ? <Notice tone="bad">{WORDS.restartedPending}</Notice> : null}
           <h2 className={cx(text.d2, styles.nothingTitle)}>{WORDS.nothingTriedOn}</h2>
           <p className={cx(text.b, styles.nothingLine)}>{WORDS.nothingTriedOnWhy}</p>
           <Link to={pathTo('looks')} className={cx(text.b, styles.seeAll)}>

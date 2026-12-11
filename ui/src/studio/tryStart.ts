@@ -6,7 +6,7 @@
 // with nothing of React's, so tryOrigin.test.ts runs the start as the studio presses it.
 
 import { act } from '../api/client.ts';
-import type { Outcome } from '../api/commands.ts';
+import type { Outcome } from '../api/http.ts';
 import { ending, lockedFor } from '../app/lock.ts';
 import type { From } from '../app/tryFrom.ts';
 import { beginTry, settleTry } from '../app/tryOrigin.ts';

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Site, Why } from '../../api/types.gen.ts';
+import type { Site, Why } from '../../api/model.ts';
 import type { Claim } from '../../app/claim.ts';
 import type { ControllerHealth, Health } from '../health.ts';
 import { stripList } from '../health.ts';

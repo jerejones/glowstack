@@ -28,7 +28,6 @@ import (
 	"github.com/jerejones/glowstack/internal/scene"
 	"github.com/jerejones/glowstack/internal/schedule"
 	"github.com/jerejones/glowstack/internal/stack"
-	"github.com/jerejones/glowstack/internal/uiapi"
 )
 
 // The committed site is the generator's output, byte for byte, and
@@ -323,7 +322,7 @@ func TestWorstCase(t *testing.T) {
 // serve puts the API of a on an httptest server.
 func serve(t *testing.T, a *app.App) string {
 	t.Helper()
-	srv := httpserver.New("", httpapi.Mount, uiapi.Mount(uiapi.Options{}))
+	srv := httpserver.New("", httpapi.Mount)
 	if err := srv.Mount(a); err != nil {
 		t.Fatal(err)
 	}

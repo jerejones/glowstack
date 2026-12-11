@@ -22,11 +22,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { Button as AriaButton } from 'react-aria-components';
 import { closeTo, navigate } from '../../app/router.ts';
 import { Link } from '../../app/Link.tsx';
-import type { Outcome } from '../../api/commands.ts';
+import type { Outcome } from '../../api/http.ts';
 import { Heading } from '../../app/Screens.tsx';
 import { Shape } from '../../app/Shape.tsx';
 import { useSite } from '../../app/useSite.ts';
-import type { Site } from '../../api/types.gen.ts';
+import type { Site } from '../../api/model.ts';
 import { Button } from '../../kit/Button.tsx';
 import { Icon } from '../../kit/Icon.tsx';
 import { Subject } from '../../kit/subject.ts';

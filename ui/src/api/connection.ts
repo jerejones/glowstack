@@ -19,15 +19,12 @@ import { store as appStore, type Snapshot, type Store } from './store.ts';
 /** What the shells know about the connection: the one shape they read. */
 export interface Link {
   /**
-   * open: controls may change the lights. connecting: not yet, or the page
-   * has no answer to a ping sent since its last uncertainty (nothing may be sent).
-   * lost: the reconnecting bar is up.
+   * open: controls may change the lights. connecting: not yet (nothing may
+   * be sent). lost: the reconnecting bar is up.
    */
   kind: 'connecting' | 'open' | 'lost';
   /** The time of day it was lost (ms since the Unix epoch, for display), or null. */
   since: number | null;
-  /** The server's own words when it is serving as many screens as it can, or null. */
-  tooMany: string | null;
   /** Whether this page has ever had the house's state: only then is "how the house looked at" true. */
   seen: boolean;
 }
@@ -42,13 +39,12 @@ export function linkOf(snap: Snapshot, last: Link): Link {
   const next: Link = {
     kind: s.kind === 'lost' ? 'lost' : s.kind === 'open' ? 'open' : 'connecting',
     since: s.kind === 'lost' ? s.since : null,
-    tooMany: s.kind === 'lost' ? (s.tooMany ?? null) : null,
     seen: snap.epoch > 0,
   };
-  return next.kind === last.kind && next.since === last.since && next.tooMany === last.tooMany && next.seen === last.seen ? last : next;
+  return next.kind === last.kind && next.since === last.since && next.seen === last.seen ? last : next;
 }
 
-const CONNECTING: Link = { kind: 'connecting', since: null, tooMany: null, seen: false };
+const CONNECTING: Link = { kind: 'connecting', since: null, seen: false };
 
 /** linkReader returns a getLink for a store that keeps its last answer. */
 export function linkReader(store: Store): () => Link {

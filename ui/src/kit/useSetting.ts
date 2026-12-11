@@ -21,9 +21,8 @@
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { createSetting, type Answers, type Setting, type SettingOptions } from './setting.ts';
 import { useSubject } from './subject.ts';
-import { answerOf, collectPresses } from '../api/commands.ts';
-import { settle } from '../api/settle.ts';
-import { store } from '../api/store.ts';
+import { answerOf, collectPresses } from '../api/http.ts';
+import { settle } from '../api/client.ts';
 import { foreign, storeAttribution, type Attribution } from './members.ts';
 
 /**
@@ -37,7 +36,7 @@ export function answersOf(from: Attribution): Answers {
     collect: collectPresses,
     settled(id) {
       const a = answerOf(id);
-      return { outcome: settle(store, a.outcome), cancel: a.cancel };
+      return { outcome: settle(a.outcome), cancel: a.cancel };
     },
     onForeign: (things, fn) =>
       from.onTouched((touched, gap) => {

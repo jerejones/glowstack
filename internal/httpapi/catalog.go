@@ -5,6 +5,8 @@
 package httpapi
 
 import (
+	"slices"
+
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/render"
@@ -97,9 +99,18 @@ type Palette struct {
 	Wrap        bool    `json:"wrap"`
 }
 
-// Health is the stable wrapper shared by status and controller listings.
+// Health is the stable wrapper shared by status and controller listings,
+// with the frame loop's measured rate.
 type Health struct {
-	Controllers map[string]output.ControllerHealth `json:"controllers"`
+	Controllers map[string]ControllerStatus `json:"controllers"`
+	FPS         float64                     `json:"fps"`
+}
+
+// ControllerStatus is a controller's health, and whether it is marked as
+// switched off on purpose (places.yaml's expected_off).
+type ControllerStatus struct {
+	output.ControllerHealth
+	ExpectedOff bool `json:"expected_off,omitempty"`
 }
 
 // health asks the output sink, then the stage, and fills unmonitored ids
@@ -109,9 +120,9 @@ func (api *API) health(v app.Snapshot) Health {
 	if h := api.app.HealthReporter(); h != nil {
 		reported = h.Health()
 	}
-	h := Health{Controllers: make(map[string]output.ControllerHealth, len(v.Layout.Controllers))}
+	h := Health{Controllers: make(map[string]ControllerStatus, len(v.Layout.Controllers)), FPS: round(api.app.Stats().FPS, 0)}
 	for _, c := range v.Layout.Controllers {
-		h.Controllers[c.ID] = reported[c.ID]
+		h.Controllers[c.ID] = ControllerStatus{ControllerHealth: reported[c.ID], ExpectedOff: slices.Contains(v.Config.Places.ExpectedOff, c.ID)}
 	}
 	return h
 }

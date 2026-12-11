@@ -6,7 +6,7 @@
 // hand's write of what it is, and by nothing else; a value that is this screen's own by no one's write, nor a gap.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Touch } from '../api/types.gen.ts';
+import type { Touch } from '../api/model.ts';
 import { answersOf } from './useSetting.ts';
 
 test("a completed value is ended by another hand's write of what it is, and nothing else (B1)", () => {

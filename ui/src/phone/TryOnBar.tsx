@@ -6,13 +6,10 @@
 // a cool bar above the tabs ("Trying on Northern veil · Put on"), the way a music
 // app keeps the current song. It is never lost and never applied by
 // accident: the bar opens the try-on, where Put on is. While it is going
-// on (left with Back), the bar says "Putting on…" or "Checking…". A try-on lost
-// with the session (a restart) is said here, by name, until dismissed.
+// on (left with Back), the bar says "Putting on…" or "Checking…".
 
-import { useLostTryOn } from '../api/mine.ts';
 import { usePutting, useShownTryOn } from '../app/putting.ts';
 import { tryOnName } from '../app/tryName.ts';
-import { IconButton } from '../kit/IconButton.tsx';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
 import { Icon } from '../kit/Icon.tsx';
@@ -22,21 +19,9 @@ import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
 export function TryOnBar() {
-  const lost = useLostTryOn();
   const put = usePutting();
   const looks = useShownTryOn()?.looks ?? [];
   const first = looks[0];
-  if (!first && lost.name) {
-    return (
-      <div className={styles.slot} role="status">
-        <p className={cx(text.b, styles.lost)}>
-          <Icon name="alert" size={18} />
-          <span className={styles.words}>{WORDS.tryOnLostNamed(lost.name)}</span>
-          <IconButton icon="x" label={WORDS.dismiss} onPress={lost.dismiss} />
-        </p>
-      </div>
-    );
-  }
   if (!first) return null;
   const name = tryOnName(looks);
   const end = put.kind === 'putting' ? WORDS.puttingOn : put.kind === 'checking' ? WORDS.checking : WORDS.tryingOnBarPut;

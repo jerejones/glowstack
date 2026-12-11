@@ -4,14 +4,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
+import type { Cursor, Site, StripProgress } from '../../api/model.ts';
 import {
-  answers, boxOf, header, leftLine, litLine, padButton, calibrateIt, clockTime, savedNow, type SaveRef, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, boxOf, header, leftLine, litLine, padButton, calibrateIt, clockTime, savedNow, type SaveRef, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 import { CAL_THINGS, retryWords } from './cal.ts';
 import { foreign } from '../../kit/members.ts';
-import type { Touch } from '../../api/types.gen.ts';
+import type { Touch } from '../../api/model.ts';
 
 const site = { strips: [{ id: 'shed-eave', name: 'Shed eave', first: 100, last: 599 }, { id: 'fence-w7', name: 'Fence w7', first: 600, last: 699 }] } as unknown as Site;
 
@@ -196,17 +196,6 @@ test('the Strips detail lists the lights Calibrate recorded as out, keyed by con
   const many = session({ strips: [strip('shed-eave', 'Shed eave', { out: [{ light: 1, controller: 'shed', index: 99 }], out_more: 5 }), strip('fence-w7', 'Fence w7', { out_more: 1 })] });
   assert.deepEqual(outsMore(many), ['5 more lights on Shed eave are recorded as out. Take one above back and the next is listed.', '1 more light on Fence w7 is recorded as out. Take one above back and the next is listed.']);
   assert.deepEqual(outsMore(s), []);
-});
-
-test('the desk\'s chip names the other screens that pressed in the session, by their public id, and is there only when one did (W8, N2; review 5, S2)', () => {
-  const on = (screen: string, label: string) => ({ screen, label });
-  // A desk that pressed alone: its own label is not its id, and it is still not "another".
-  assert.equal(othersOn([on('s6', 'Desktop 6')], 's6'), null);
-  assert.equal(othersOn(undefined, 's6'), null);
-  assert.equal(othersOn([on('s1', 'Phone 1'), on('s6', 'Desktop 6')], 's6'), 'Also pressed in the last 10 minutes: Phone 1');
-  // Two screens with one name are two; this one, with the same name, is still left out.
-  assert.equal(othersOn([on('s1', 'Phone'), on('s2', 'Phone'), on('s3', 'Phone')], 's3'), 'Also pressed in the last 10 minutes: Phone and Phone');
-  assert.equal(othersOn([on('s1', 'Phone 2'), on('s2', 'Phone 3'), on('s6', 'Desk'), on('s4', 'Kitchen tablet'), on('s5', '')], 's6'), 'Also pressed in the last 10 minutes: Phone 2, Phone 3 and 2 more');
 });
 
 test('the pad ends on another hand\'s change of the session, never on this screen\'s own (decision 34; review 3, N1)', () => {

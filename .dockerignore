@@ -13,4 +13,4 @@ Dockerfile
 /data
 # The front end's dependencies and build are made inside the image.
 ui/node_modules
-internal/uiapi/static/app
+internal/httpapi/static/app

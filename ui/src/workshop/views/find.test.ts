@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Site } from '../../api/types.gen.ts';
+import type { Site } from '../../api/model.ts';
 import { FIND, FIND_MOST, findStrips } from './find.ts';
 
 const site = { strips: [{ name: 'Porch rail west' }, { name: 'Hoop' }, { name: 'Shed eave' }, { name: 'Hoop' }, { name: 'Porch step' }] } as unknown as Site;

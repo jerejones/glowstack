@@ -10,7 +10,7 @@
 
 import type { ScreenPoint } from '../../house/house.ts';
 import type { Vec } from '../../house/camera.ts';
-import type { Site } from '../../api/types.gen.ts';
+import type { Site } from '../../api/model.ts';
 import { Badge } from './Badge.tsx';
 import { apart, dataIn, type WireController } from './wiring.ts';
 

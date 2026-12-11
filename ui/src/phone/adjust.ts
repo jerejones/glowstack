@@ -10,7 +10,7 @@
 // that is on"): brightness; the look's own main controls, at most three;
 // the six travels; then See-through, Stays on and More settings.
 
-import type { Setting } from '../api/types.gen.ts';
+import type { Setting } from '../api/model.ts';
 import type { Section } from '../kit/settings.ts';
 import { timeLeft } from '../app/tonight.ts';
 export { TRAVEL_ICON, travelTiles, type Tile } from '../kit/travels.ts';

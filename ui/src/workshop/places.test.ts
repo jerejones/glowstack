@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Site } from '../api/types.gen.ts';
+import type { Site } from '../api/model.ts';
 import { deleteQuestion, dropAt, listThings, footLines, groupFigure, groupProblem, lightsLine, menuOf, moveTo, newGroupWhere, nameProblem, PLACES, treeOf, type Row } from './places.ts';
 
 // A small made-up site in the large fictional site's words: two zones (Shed, Porch), a strip in no place, a

@@ -16,7 +16,7 @@ import { Subject } from '../kit/subject.ts';
 import { TryItem } from './settings/TryItem.tsx';
 import { Suspense, useEffect, type ReactNode } from 'react';
 import { useTopic } from '../api/useTopic.ts';
-import { useMine } from '../api/mine.ts';
+import { useMine } from '../api/client.ts';
 import { later, preload } from '../app/later.ts';
 import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';

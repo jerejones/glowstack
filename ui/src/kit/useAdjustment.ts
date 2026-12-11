@@ -11,7 +11,7 @@
 // cleanup); a render only makes the cell, once.
 
 import { useCallback, useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent } from 'react';
-import { onCommandPressed, randomID } from '../api/commands.ts';
+import { onCommandPressed, randomID } from '../api/http.ts';
 import { store } from '../api/store.ts';
 import { createAdjustment, isStepKey, type Adjustment } from './adjustment.ts';
 import { useCommitted } from './committed.ts';

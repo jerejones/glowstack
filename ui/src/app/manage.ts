@@ -13,7 +13,7 @@
 // show has the same buttons; its cues are edited at a desk. Nothing here
 // changes the lights: deleting a look leaves it on the house.
 
-import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
+import type { HouseLook, LibraryLook } from '../api/model.ts';
 import { joinNames } from './placeLine.ts';
 import { matches } from './looks.ts';
 

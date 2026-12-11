@@ -4,9 +4,10 @@
 
 // The Travel and Stretch views (slices W5a, W5b): "how does this path
 // flow, and which way?" and "where is a pattern stretched or squeezed on
-// this path?". Every figure is the server's (GET /views/travel, the
-// engine's distance and stretch at each light, PathView); this module only
-// says them and paints them. Pure, so node --test runs it (path.test.ts).
+// this path?". Every figure is the engine's distance and stretch at each
+// light (GET /overlays/travel); this module makes them a PathView
+// (pathViewOf), says them and paints them. Pure, so node --test runs it
+// (path.test.ts).
 //
 // Distances along a path are in the home unit with one decimal ("59.7 ft";
 // the start, exactly 0, is "0 ft"), by one function, pathMeters (kit/units.ts,
@@ -14,7 +15,8 @@
 // meters. A stretch is "×" and two figures ("×0.34", "×2.8"); above ×20 it
 // is "over ×20".
 
-import type { PathView, Site, Travel } from '../../api/types.gen.ts';
+import type { PathJoin, PathPiece, PathStrip, PathView, Point, Site, Travel, TravelGap, TravelLight } from '../../api/model.ts';
+import { meters as metersOf } from '../../api/travelDef.ts';
 import { HOME_UNIT, homeFigure, homeLength, homeWhole } from '../../kit/units.ts';
 
 export type RGB = readonly [number, number, number];
@@ -30,6 +32,129 @@ export function decode(b64: string): Uint8Array {
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+}
+
+/** A stretch's step, 0 (squeezed, under ×0.5) to 4 (stretched, over ×2). */
+export function stretchStep(s: number): number {
+  return s < 0.5 ? 0 : s < 0.8 ? 1 : s <= 1.25 ? 2 : s <= 2 ? 3 : 4;
+}
+
+/** A point a travel's definition names: a node of the site, or [x, y, z] in meters. */
+function pointOf(site: Pick<Site, 'nodes'>, ref: unknown): Point | null {
+  if (typeof ref === 'string') return site.nodes?.find((n) => n.id === ref)?.at ?? null;
+  if (Array.isArray(ref) && ref.length >= 2) return { x: Number.parseFloat(ref[0]), y: Number.parseFloat(ref[1]), z: Number.parseFloat(ref[2] ?? 0) };
+  return null;
+}
+
+/**
+ * pathViewOf is what the Travel and Stretch views draw for a path, from
+ * GET /overlays/travel's distance (u), stretch, pieces, gaps, and joins:
+ * the scale's ends, each light's level and step, the strips the path reaches
+ * and how far along it, its nearest and farthest lights, and its 3-D marks.
+ */
+export function pathViewOf(
+  gen: number,
+  travel: string,
+  def: Record<string, unknown>,
+  tv: {
+    u: (number | null)[] | null;
+    stretch: (number | null)[] | null;
+    pieces?: PathPiece[] | null;
+    gaps?: TravelGap[] | null;
+    joins?: PathJoin[] | null;
+    near?: TravelLight;
+    far?: TravelLight;
+    lap_line?: Point[];
+  },
+  site: Pick<Site, 'strips' | 'nodes'>,
+): PathView {
+  const u = tv.u ?? [];
+  const stretch = tv.stretch ?? [];
+  const n = u.length;
+  const kind = (typeof def.kind === 'string' ? def.kind : 'flow') as PathView['kind'];
+  const on = (i: number) => typeof u[i] === 'number' && Number.isFinite(u[i]);
+  let hi = -Infinity;
+  for (let i = 0; i < n; i++) if (on(i)) hi = Math.max(hi, u[i]!);
+  const given = metersOf(def.lap) ?? 0;
+  const laps = kind === 'angular' || (kind === 'route' && def.closed !== false);
+  const lap = kind === 'angular' ? (given > 0 ? given : 10) : kind === 'route' ? (given > 0 ? given : Math.max(0, hi)) : 0;
+  const d = (i: number) => (laps && lap > 0 ? u[i]! - Math.floor(u[i]! / lap) * lap : u[i]!);
+  let lo = Infinity;
+  hi = -Infinity;
+  let near = -1;
+  let far = -1;
+  for (let i = 0; i < n; i++) {
+    if (!on(i)) continue;
+    const x = d(i);
+    if (near < 0 || x < d(near)) near = i;
+    if (far < 0 || x > d(far)) far = i;
+    lo = Math.min(lo, x);
+    hi = Math.max(hi, x);
+  }
+  const [from, to] = near < 0 ? [0, 0] : laps ? [0, lap] : kind === 'axis' ? [lo, hi] : kind === 'route' ? [Math.min(0, lo), lap] : [Math.min(0, lo), hi];
+  const levels = new Uint8Array(n).fill(OFF);
+  const steps = new Uint8Array(n).fill(OFF);
+  const meters = [0, 0, 0, 0, 0];
+  const strips: PathStrip[] = [];
+  const unreached: number[] = [];
+  let even = true;
+  (site.strips ?? []).forEach((s, k) => {
+    const lights = (s.spans ?? []).flatMap(([a, b]) => Array.from({ length: Math.abs(b - a) + 1 }, (_, j) => (a <= b ? a + j : a - j))).filter((i) => i < n);
+    const reached = lights.filter(on);
+    if (reached.length === 0) return unreached.push(k);
+    const ds = reached.map(d);
+    const ss = reached.map((i) => stretch[i] ?? 1);
+    for (const [j, i] of reached.entries()) {
+      levels[i] = to > from ? Math.round(Math.max(0, Math.min(TOP, ((ds[j]! - from) / (to - from)) * TOP))) : 0;
+      steps[i] = stretchStep(ss[j]!);
+      meters[steps[i]!]! += s.pitch ?? 0;
+      if (Math.abs(ss[j]! - 1) > 1e-3) even = false;
+    }
+    // The way it runs, from each step along it; a step across where a lap starts over says nothing.
+    let up = 0;
+    let down = 0;
+    let wrapped = false;
+    for (let j = 1; j < reached.length; j++) {
+      const step = ds[j]! - ds[j - 1]!;
+      if (laps && Math.abs(step) > lap / 2) wrapped = true;
+      else if (step > 0) up += step;
+      else down -= step;
+    }
+    const runs = up + down < 0.1 * s.length ? 'together' : up > 0.1 * (up + down) && down > 0.1 * (up + down) ? 'both' : up > down ? 'with' : 'against';
+    strips.push({ strip: k, ranges: ranges(ds, wrapped ? lap : 0), stretch: [Math.min(...ss), Math.max(...ss)], runs });
+  });
+  strips.sort((x, y) => x.ranges![0]![0]! - y.ranges![0]![0]!);
+  const light = (i: number) => (i < 0 ? null : { light: i, at: null, distance: d(i) });
+  const points = def.points as unknown[] | undefined;
+  const last = kind === 'route' && !laps && points?.length ? pointOf(site, points[points.length - 1]) : null;
+  const b64 = (b: Uint8Array) => {
+    let bin = '';
+    for (const x of b) bin += String.fromCharCode(x);
+    return btoa(bin);
+  };
+  const start = kind === 'flow' ? pointOf(site, def.origin) : kind === 'route' ? pointOf(site, (def.points as unknown[] | undefined)?.[0]) : kind === 'axis' ? null : pointOf(site, def.center);
+  return {
+    gen, travel, kind, laps, lap, from, to, levels: b64(levels), steps: b64(steps), strips, unreached, pieces: tv.pieces ?? [], start,
+    near: tv.near ?? light(near), far: tv.far ?? light(far), gaps: tv.gaps ?? [], joins: tv.joins ?? [], meters, length: meters.reduce((x, y) => x + y, 0), even,
+    ...(tv.lap_line ? { lap_line: tv.lap_line } : {}), ...(last ? { end: { light: -1, at: last, distance: lap } } : {}),
+  };
+}
+
+/**
+ * ranges are a strip's distances as one range, or, across where a lap starts (lap > 0), two: from its lights just
+ * before the lap's end to the lap, then from 0, split at the largest gap between its distances.
+ */
+function ranges(ds: readonly number[], lap: number): [number, number][] {
+  const v = [...ds].sort((a, b) => a - b);
+  const lo = v[0]!;
+  const hi = v[v.length - 1]!;
+  if (lap > 0) {
+    let gap = lo + lap - hi;
+    let at = -1;
+    for (let j = 1; j < v.length; j++) if (v[j]! - v[j - 1]! > gap) [gap, at] = [v[j]! - v[j - 1]!, j];
+    if (at > 0) return [[v[at]!, lap], [0, v[at - 1]!]];
+  }
+  return [[lo, hi]];
 }
 
 /** pathMeters is a distance along a path in the home unit, one decimal, "0 ft" for the start (kit/units.ts, homeLength). */

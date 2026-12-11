@@ -454,17 +454,6 @@
   border-radius: var(--radius-10);
 }
 
-/* Someone else changed it: the row pulses once (reduced motion: not at all). */
-.pulse {
-  animation: rowPulse var(--dur-pulse) var(--ease-out) 1;
-}
-
-@keyframes rowPulse {
-  40% {
-    background: var(--s3);
-  }
-}
-
 .rowWords {
   position: relative; /* for the chosen row's menu button */
   flex: 1;

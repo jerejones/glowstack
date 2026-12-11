@@ -38,6 +38,7 @@ type Mapping struct {
 	Stretch []float32
 	Gain    []float32
 	Spill   []float32
+	Lap     float64   // > 0 for angular and closed route mappings
 	Flow    *FlowInfo // flows only
 }
 
@@ -325,6 +326,7 @@ func SolveSpatial(l *Layout, m *config.Mapping) (*Mapping, error) {
 		if m.Lap != nil {
 			lap = m.Lap.Value
 		}
+		out.Lap = lap
 		start := 0.0
 		if m.Angle != nil {
 			start = float64(*m.Angle)
@@ -399,6 +401,9 @@ func (l *Layout) solveRoute(m *config.Mapping, out *Mapping) error {
 	k := 1.0 // u per meter along the path
 	if m.Lap != nil {
 		k = m.Lap.Value / total
+	}
+	if m.Closed == nil || *m.Closed {
+		out.Lap = total * k
 	}
 	ss := 1.0
 	if m.SpillSpeed != nil {

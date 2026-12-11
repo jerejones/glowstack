@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { TryOnLook } from '../api/types.gen.ts';
+import type { TryOnLook } from '../api/model.ts';
 import { sends } from './sends.ts';
 import { WORDS } from './words.ts';
 

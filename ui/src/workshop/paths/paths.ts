@@ -15,7 +15,7 @@
 // they are not paths either, no handle aims them and nothing here could be
 // done to them (W6b's open point, decided here).
 
-import type { House, Library, PathView, Site, Travel } from '../../api/types.gen.ts';
+import type { House, Library, PathView, Site, Travel } from '../../api/model.ts';
 import { HOW, pathMeters } from '../views/path.ts';
 import { count } from '../../words.ts';
 

@@ -6,11 +6,11 @@
 // on the draft that sent it. The one place a form's draft learns of its save; nothing here decides anything.
 
 import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
-import { followSave, onRestart } from '../api/client.ts';
+import { followSave } from '../api/client.ts';
 import { store } from '../api/store.ts';
-import type { Sent } from '../api/commands.ts';
-import type { CommandReply } from '../api/types.gen.ts';
-import { idOf } from '../api/known.ts';
+import type { Sent } from '../api/http.ts';
+import type { CommandReply } from '../api/model.ts';
+import { idOf } from '../api/client.ts';
 import { noAnswer, notKnown, refused, restart, saved, type At, type Draft } from './draft.ts';
 
 /** How a form applies an event to its draft (by its token: none if the draft has gone), giving the draft after it. */
@@ -190,9 +190,7 @@ export function useDraftBook<V, B>(): DraftBook<V, B> {
   const [book] = useState(() => new DraftBook<V, B>());
   useLayoutEffect(() => {
     book.open();
-    const off = onRestart(() => book.restart());
     return () => {
-      off();
       book.retire();
     };
   }, [book]);

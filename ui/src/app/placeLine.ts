@@ -18,7 +18,7 @@
 //
 // Pure, so node --test runs it (placeLine.test.ts).
 
-import type { Place, Where } from '../api/types.gen.ts';
+import type { Place, Where } from '../api/model.ts';
 
 /** A group of places the owner made (the places overlay); none until it exists. */
 export interface Group {

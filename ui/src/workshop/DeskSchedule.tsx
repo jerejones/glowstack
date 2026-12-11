@@ -23,8 +23,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { act } from '../api/client.ts';
+import { nightOf } from '../api/adapt.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
-import type { HouseLook, LibraryLook, ScheduleNight, ScheduleTopic, TimedLook } from '../api/types.gen.ts';
+import type { HouseLook, LibraryLook, ScheduleNight, ScheduleTopic, TimedLook } from '../api/model.ts';
 import { useTopic, useWorkshopTopic } from '../api/useTopic.ts';
 import { useLights } from '../app/LightsGate.tsx';
 import { Shape } from '../app/Shape.tsx';
@@ -68,7 +69,7 @@ function useNight(topic: ScheduleTopic | undefined, date: string | null): { nigh
     if (!ask) return;
     let live = true;
     fetch(apiURL(pageAPIBase(document), `schedule/night?date=${ask}`))
-      .then(async (res) => (res.ok ? { night: (await res.json()) as ScheduleNight, failed: null } : { night: null, failed: `Glowstack couldn’t read that day (${res.status}).` }))
+      .then(async (res) => (res.ok ? { night: nightOf(await res.json()), failed: null } : { night: null, failed: `Glowstack couldn’t read that day (${res.status}).` }))
       .catch(() => ({ night: null, failed: 'Glowstack couldn’t be reached for that day.' }))
       .then((r) => live && setGot({ date: ask, ...r }));
     return () => {

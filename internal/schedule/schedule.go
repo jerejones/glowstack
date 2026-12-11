@@ -11,8 +11,8 @@
 // commands or the clock: given an entry, a calendar date, the site's time
 // zone and its location, it says when that day's run starts and ends, or
 // why it does not run (Run). The engine that puts the looks on is in
-// internal/uiapi (schedule.go); it reads the time from the app's clock,
-// which a test drives.
+// internal/app (schedule.go), attached by internal/httpapi; it reads the
+// time from the app's clock, which a test drives.
 //
 // The rules (decisions E8.1 to E8.4 in docs/architecture.md):
 //

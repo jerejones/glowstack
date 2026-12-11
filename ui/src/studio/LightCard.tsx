@@ -11,7 +11,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { apiURL, pageAPIBase } from '../api/base.ts';
-import type { Dimmers, HouseLook, Light, Site, TryOnLook } from '../api/types.gen.ts';
+import { lightOf } from '../api/site.ts';
+import type { Light as WireLight } from '../api/types.gen.ts';
+import type { Dimmers, HouseLook, Site, TryOnLook } from '../api/model.ts';
 import { Shape } from '../app/Shape.tsx';
 import { Button } from '../kit/Button.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
@@ -23,7 +25,8 @@ import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
 /** useLight reads one light from the server, again when the site's generation changes or when asked (again). */
-function useLight(pixel: number, gen: number): { light: LightRead; again: () => void } {
+function useLight(pixel: number, site: Site): { light: LightRead; again: () => void } {
+  const gen = site.gen;
   const [got, setGot] = useState<{ pixel: number; gen: number; read: Exclude<LightRead, null> } | null>(null);
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -36,7 +39,7 @@ function useLight(pixel: number, gen: number): { light: LightRead; again: () => 
           return 'absent' as const;
         }
         if (!r.ok) throw new Error(await r.text());
-        return (await r.json()) as Light;
+        return lightOf((await r.json()) as WireLight, site);
       })
       .then(
         (read) => alive && setGot({ pixel, gen, read }),
@@ -45,13 +48,13 @@ function useLight(pixel: number, gen: number): { light: LightRead; again: () => 
     return () => {
       alive = false;
     };
-  }, [pixel, gen, tries]);
+  }, [pixel, site, tries]);
   return { light: lightFor(got, pixel, gen), again: () => setTries((n) => n + 1) };
 }
 
 export function LightCard(props: { pixel: number; site: Site; look: Lookup; house: readonly HouseLook[]; mine: readonly TryOnLook[]; dimmers: Dimmers | null | undefined; onChoose: (place: string) => void; onWhy: (strip: string) => void; onClose: () => void }) {
   const { pixel, site, onClose } = props;
-  const { light, again } = useLight(pixel, site.gen);
+  const { light, again } = useLight(pixel, site);
   const card = light && typeof light === 'object' ? cardOf(light, props) : null;
   // The keyboard goes to the card's title as it opens, as the light path's does.
   const head = useRef<HTMLHeadingElement>(null);

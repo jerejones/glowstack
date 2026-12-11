@@ -80,7 +80,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
   const colors = useMemo(() => viewColors(), []);
   const path = site ? pathOf(site, query.path, lastPath()) : null;
   const pathAsk = path && (view === 'travel' || view === 'stretch') ? { path: path.id } : null;
-  const { pv, error: pathError, retry: pathRetry } = usePathView(pathAsk, site?.gen ?? 0);
+  const { pv, error: pathError, retry: pathRetry } = usePathView(pathAsk, site ?? null);
 
   useEffect(() => remember({ view }), [view]);
   useEffect(() => {

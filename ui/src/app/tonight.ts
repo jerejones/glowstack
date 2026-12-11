@@ -6,7 +6,7 @@
 // cards and which fold to one line, the time a look has left, the
 // favorites row. Pure, so node --test runs it (tonight.test.ts).
 
-import type { LibraryLook } from '../api/types.gen.ts';
+import type { LibraryLook } from '../api/model.ts';
 import { count } from '../words.ts';
 
 /** How many looks stay full cards once the rest fold (the design's "the newest two"). */

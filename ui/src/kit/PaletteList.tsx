@@ -18,7 +18,7 @@
 
 import type { Key } from 'react-aria-components';
 import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
-import type { Palette } from '../api/types.gen.ts';
+import type { Palette } from '../api/model.ts';
 import { Icon } from './Icon.tsx';
 import { IconButton } from './IconButton.tsx';
 import { Ribbon } from './Ribbon.tsx';

@@ -19,7 +19,7 @@ export interface PageTargets {
 }
 
 /** followPage hands the page's events to link (api/socket.ts, Connection) and frames (api/feed.ts). */
-export function followPage({ doc, win }: PageTargets, link: { wake(): void; nudge(): void }, frames: { setHidden(hidden: boolean): void }): void {
+export function followPage({ doc, win }: PageTargets, link: { wake(): void }, frames: { setHidden(hidden: boolean): void }): void {
   const hidden = () => doc.visibilityState === 'hidden';
   frames.setHidden(hidden());
   doc.addEventListener('visibilitychange', () => {
@@ -28,5 +28,5 @@ export function followPage({ doc, win }: PageTargets, link: { wake(): void; nudg
   });
   win.addEventListener('pageshow', () => link.wake());
   doc.addEventListener('resume', () => link.wake());
-  win.addEventListener('online', () => link.nudge());
+  win.addEventListener('online', () => link.wake());
 }

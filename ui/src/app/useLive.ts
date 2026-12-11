@@ -7,16 +7,15 @@
 // gesture takes (decisions 27 and 29): the control is given its setting
 // (kit/useSetting.ts), which the press the control claims feeds and ends
 // (kit/press.ts: a system cancel, the link lost, the window blurred, the
-// control gone), and which sends through the one sender (api/sender.ts) by
-// way of api/live.ts; the screen going retires what was not sent. What Tonight needs beside it stays
+// control gone), and which sends through the one sender (api/drag.ts); the screen going retires what was not sent. What Tonight needs beside it stays
 // here: the value to show until the house holds it, the last answer that
 // was not done, in words for the line under the control, the undo group
-// (live.ts), and `touching` while a thumb is down, so nothing else on the
+// (createLive below), and `touching` while a thumb is down, so nothing else on the
 // screen moves under it (a tag arriving waits for it).
 
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
-import { randomID, type Outcome, type Pressed } from '../api/commands.ts';
-import { createLive } from '../api/live.ts';
+import { createSender, type Phase, type SendMeta, type Values } from '../api/drag.ts';
+import { randomID, type Outcome, type Pressed } from '../api/http.ts';
 import { store } from '../api/store.ts';
 import { storeAnswers, useSetting, type HeldSetting } from '../kit/useSetting.ts';
 import { useSubjectOf } from '../kit/subject.ts';
@@ -74,7 +73,6 @@ export function useLive(kinds: readonly string[], server: number, press: (value:
       createLive({
         // This instance's subject for its whole life: another is another instance (kit/subject.ts).
         press: (v, g) => latest.current.press(v, g, id),
-        version: () => store.getSnapshot().v,
         newGroup: randomID,
         changed: tick,
       }),
@@ -111,5 +109,75 @@ export function useLive(kinds: readonly string[], server: number, press: (value:
     value: h.active ? h.value : (live.value() ?? h.value),
     error: failure(live.failed()),
     setting: h,
+  };
+}
+
+interface Live {
+  send(value: number, phase: Phase, meta?: SendMeta): void;
+  leave(): void;
+  /** The released value to show until the house holds it, or null to show the server's. */
+  value(): number | null;
+  /** The last answer that was not done, or null. */
+  failed(): Outcome | null;
+  /** The store moved: drop the released value once its last send was answered. */
+  check(): void;
+  /** Another hand wrote the value: show the server's. */
+  forget(): void;
+}
+
+/**
+ * createLive keeps a dragged value's undo group (one per gesture, or a stepped value's adjustment) and the released
+ * value, shown until the house holds it: the store's next change after the last send was answered done, or at once
+ * on an answer that was not done.
+ */
+function createLive(o: { press(value: number, group: string): Pressed; newGroup(): string; changed(): void }): Live {
+  let group: string | null = null;
+  let released: number | null = null;
+  let answered = false;
+  let failed: Outcome | null = null;
+  const groupOf = new WeakMap<Values, string>();
+  const sender = createSender((v) => o.press(v.level as number, groupOf.get(v) ?? group ?? o.newGroup()), {
+    outcome(_key, _v, out) {
+      failed = out.kind === 'done' ? null : out;
+      answered = true;
+      o.changed();
+      if (failed) settle();
+    },
+  });
+  const settle = () => {
+    if (released === null || !answered || !sender.idle()) return;
+    released = null;
+    o.changed();
+  };
+  return {
+    send(value, phase, meta) {
+      if (phase === 'claim') return sender.set({ level: value }, 'claim');
+      if (phase === 'cancel') {
+        sender.set({ level: value }, 'cancel');
+        group = null;
+        o.changed();
+        return;
+      }
+      if (meta || group === null) failed = null;
+      if (!meta && group === null) group = o.newGroup();
+      const values = { level: value };
+      groupOf.set(values, meta?.group ?? group!);
+      answered = false;
+      sender.set(values, phase);
+      if (phase) {
+        if (!meta) group = null;
+        released = value;
+      }
+      o.changed();
+    },
+    leave: () => sender.leave(),
+    value: () => released,
+    failed: () => failed,
+    check: settle,
+    forget() {
+      if (released === null) return;
+      released = null;
+      o.changed();
+    },
   };
 }

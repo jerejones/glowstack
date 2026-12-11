@@ -35,9 +35,8 @@
 // record of what it sent.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { store } from '../api/store.ts';
-import { useMine } from '../api/mine.ts';
-import type { Touch } from '../api/types.gen.ts';
+import { useMine } from '../api/client.ts';
+import type { Touch } from '../api/model.ts';
 import { useCommitted } from './committed.ts';
 import { abandonEverywhere, abandonWithin } from './press.ts';
 import { useSubjectIn } from './subject.ts';
@@ -121,10 +120,10 @@ export interface Attribution {
   me(): string;
 }
 
-/** The store's attribution: the writes the server lists in each state message. */
+/** The store's attribution: the server no longer lists who wrote what, so it tells of nothing. */
 export const storeAttribution: Attribution = {
-  onTouched: (fn) => store.onTouched(fn),
-  me: () => store.getSnapshot().screen,
+  onTouched: () => () => undefined,
+  me: () => '',
 };
 
 /**

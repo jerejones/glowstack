@@ -17,7 +17,7 @@
 // setting with no entry is named from its own name ("spill_tail" is
 // "Spill tail") and its doc line says what it does.
 
-import type { Setting } from '../api/types.gen.ts';
+import type { Setting } from '../api/model.ts';
 import { humanize, labelFor } from './labels.ts';
 import { sig } from './units.ts';
 import { readAngle, readDensity, readDuration, readFraction, readLength, readNumber, readRate, readSpeed, round, type LengthValue } from './quantity.ts';

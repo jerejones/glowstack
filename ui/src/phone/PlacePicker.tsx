@@ -27,7 +27,7 @@
 import { useSubjectIn } from '../kit/subject.ts';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
-import { useMine } from '../api/mine.ts';
+import { useMine } from '../api/client.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { LazyHouse as HouseStage } from './LazyHouse.tsx';
 import { visitGroup } from './settings/visit.ts';

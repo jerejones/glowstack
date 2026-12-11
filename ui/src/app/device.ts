@@ -3,16 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // This device's own settings (plan 3.4: "Device settings are in
-// localStorage"), the three This phone shows:
+// localStorage"):
 //
 //   tools     Owner tools on this phone: whether the Workshop's tab is in
 //             the tab bar. On by default (the orchestrator's decision O1:
 //             the Workshop is shown on a new phone); ?tools=off on any
 //             address turns it off, ?tools=on on again, and that is kept.
-//   name      what other screens call this one ("Changed on Porch
-//             tablet"); "" for none, when the server calls it by its kind
-//             and a number ("Phone 3"). Sent with every session the tab
-//             asks for, and at once when it changes (renameScreen).
 //   tryFirst  try on screen first: a look's arrow on Tonight starts a
 //             try-on of it as an edit, in place of changing it live on
 //             Adjust (the desktop's default; the phone's is live).
@@ -23,23 +19,17 @@
 // then last until the page is reloaded.
 
 import { useSyncExternalStore } from 'react';
-import { apiURL, pageAPIBase } from '../api/base.ts';
-import { store } from '../api/store.ts';
 import { DEVICE_KEY, stored } from './deviceStore.ts';
 
 export interface DeviceSettings {
   tools: boolean;
-  name: string;
   tryFirst: boolean;
   leftPanel: boolean;
 }
 
-export const DEFAULTS: DeviceSettings = { tools: true, name: '', tryFirst: false, leftPanel: true };
+export const DEFAULTS: DeviceSettings = { tools: true, tryFirst: false, leftPanel: true };
 
 const KEY = DEVICE_KEY;
-
-/** The longest name the server keeps for a screen. */
-export const MAX_NAME = 40;
 
 /** parse reads stored settings, keeping the defaults for anything missing or wrong. */
 export function parse(raw: string | null): DeviceSettings {
@@ -52,7 +42,6 @@ export function parse(raw: string | null): DeviceSettings {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   return {
     tools: typeof o.tools === 'boolean' ? o.tools : DEFAULTS.tools,
-    name: typeof o.name === 'string' ? o.name.slice(0, MAX_NAME) : DEFAULTS.name,
     tryFirst: typeof o.tryFirst === 'boolean' ? o.tryFirst : DEFAULTS.tryFirst,
     leftPanel: typeof o.leftPanel === 'boolean' ? o.leftPanel : DEFAULTS.leftPanel,
   };
@@ -171,30 +160,4 @@ export function useDevice(): DeviceSettings {
     },
     now,
   );
-}
-
-/**
- * renameScreen keeps the name and tells the server, for this screen's
- * session (POST sessions with rename: the server gives the session the
- * name, or with "" calls it by its kind and a number again). Later
- * sessions carry it from storage (main.tsx). It resolves to whether the
- * server took it now.
- */
-export async function renameScreen(name: string): Promise<boolean> {
-  const n = name.trim().slice(0, MAX_NAME);
-  setDevice({ name: n });
-  const session = store.getSnapshot().session;
-  if (!session) return false;
-  try {
-    const res = await fetch(apiURL(pageAPIBase(document), 'sessions'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device: document.documentElement.dataset.shell ?? 'phone', name: n, resume: session, rename: true }),
-    });
-    if (!res.ok) return false;
-    const reply = (await res.json()) as { session?: string; resumed?: boolean };
-    return reply.resumed === true && reply.session === session;
-  } catch {
-    return false;
-  }
 }

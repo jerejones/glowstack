@@ -9,7 +9,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { loadSite } from '../api/site.ts';
-import type { Site } from '../api/types.gen.ts';
+import type { Site } from '../api/model.ts';
 import { WORDS } from '../words.ts';
 import { needsSite } from './check.ts';
 import { Link } from './Link.tsx';

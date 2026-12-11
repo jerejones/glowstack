@@ -26,7 +26,7 @@ import { Link } from '../app/Link.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { manageActions, manageLabel } from './manageMenu.ts';
 import { onWords } from './stack.ts';
-import type { LibraryLook } from '../api/types.gen.ts';
+import type { LibraryLook } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { chips, defaultFilter, filterKey, LOOK_DRAG, pick, type Filter } from '../app/looks.ts';
 import { LookRibbon } from '../app/Thumb.tsx';

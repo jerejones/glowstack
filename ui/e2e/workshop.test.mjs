@@ -36,7 +36,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chrome, commandAnswer, failAnswer, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, routed, socketSwitch, startGlowstack, within } from './harness.mjs';
 import { ROUTES, VIEWS } from '../src/app/routes.ts';
-import { CONFIRM_MS } from '../src/api/commands.ts';
+import { CONFIRM_MS } from '../src/api/http.ts';
 
 /** Past a command's confirm timer, on a stopped page clock (paused's runFor): no answer by then is unconfirmed. */
 const CONFIRM = CONFIRM_MS + 100;

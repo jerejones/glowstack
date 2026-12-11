@@ -2,125 +2,64 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The site document: what changes only on a reload (plan 3.2). Fetched
-// once, when a screen first needs it, and shared; fetched again when the
-// server's generation is not the one it was fetched at (a reload: saving a
-// look is one), or the server restarted (its boot changed: generations
-// start again at 0, and the config may have changed at the same number).
-//
-// The renderer's two files come with it. The light table and the scene are
-// kept by their versions (geometry_version, scene.version), which do not
-// change across a reload that moved nothing, so a reload costs only the
-// site document; their URLs carry the generation, so the browser's own
-// cache would miss every time.
+// The site document: what changes only on a reload. Fetched once, when a
+// screen first needs it, and shared; fetched again when the server's
+// site_gen topic moves on. The screens read it in the shape they were
+// written for (model.ts's Site), made here from GET /api/v1/site and the
+// travel library.
 
-import { apiURL, pageAPIBase } from './base.ts';
-import type { Site } from './types.gen.ts';
+import { getJSON, url } from './http.ts';
+import { axisDirection, type Def, degrees, directionWords, kindOf, meters, type NodeAt, type Point as HandlePoint, pointOf, wrap } from './travelDef.ts';
+import type { Column, Controller, Group, Light, Place, Site, Strip, Travel, TravelHandle, TravelPoint, Zone } from './model.ts';
+import type { LibTravel, Light as WireLight, Site as Wire } from './types.gen.ts';
 
-/**
- * The newest request for the site document, with what it was asked for: a
- * generation and a server boot, either of which may be left open. A
- * request asked for something else is never handed out for this, even
- * while it is still on the way; once a newer request is made, an older
- * one's answer or failure changes nothing here.
- */
-interface Request {
-  gen: number | undefined;
-  boot: string | undefined;
-  promise: Promise<Site>;
-}
-let current: Request | null = null;
+let current: { gen: number | undefined; promise: Promise<Site> } | null = null;
+let wire: Wire | null = null;
 
-const base = () => pageAPIBase(document);
-
-/**
- * fetchSite fetches the document; with gen, the one at that generation
- * (the server answers 409 once it has reloaded past it), so an answer is
- * never another generation's, whatever a cache or a proxy holds.
- */
-async function fetchSite(gen?: number): Promise<Site> {
-  const res = await fetch(apiURL(base(), gen === undefined ? 'site' : `site?gen=${gen}`));
-  if (res.status === 409) throw new GenChanged('The config was reloaded.');
-  if (!res.ok) throw new Error(`The server answered ${res.status}.`);
-  const body: unknown = await res.json();
-  // A body that is not a site document is a failure, so a document answered is always one (HS review 2, R2-N2).
-  if (!isSite(body)) throw new Error('The server’s answer was not a site document.');
-  return body;
+/** wireSite is the newest site document as the server sent it, or null before the first. */
+export function wireSite(): Wire | null {
+  return wire;
 }
 
-/** isSite says whether a body is a site document, as far as the screens first read it: its generation and its scene. */
-function isSite(body: unknown): body is Site {
-  if (typeof body !== 'object' || body === null) return false;
-  const b = body as { gen?: unknown; scene?: unknown };
-  return typeof b.gen === 'number' && typeof b.scene === 'object' && b.scene !== null;
-}
+const listeners = new Set<() => void>();
 
 /**
- * loadSite fetches the site document once and shares it; a failure is
- * forgotten so the next caller asks again. With gen and boot (the server
- * topic's), the document is the one asked for at that generation of that
- * running server: a request made for another generation or another boot,
- * finished or still on the way, is not reused, and a new one is made. A
- * caller that names neither takes whatever is newest. The answer's own
- * gen says which generation the server was at when it answered, which a
- * caller compares with what it asked for. fresh asks again whatever is
- * on the way (a request that failed or never answers, retried).
+ * loadSite fetches the site document once and shares it; a failure is forgotten so the next caller asks again.
+ * With gen, a document fetched for another generation is not reused. fresh asks again whatever is on the way.
  */
-export function loadSite(gen?: number, boot?: string, fresh = false): Promise<Site> {
+export function loadSite(gen?: number, fresh = false): Promise<Site> {
   const c = current;
-  // fresh (a screen's Retry, WP18c review 1, M3): a new request whatever is on the way, which then is the newest.
-  const fits = !fresh && c !== null && (gen === undefined || c.gen === gen) && (boot === undefined || c.boot === boot);
-  if (c && fits) return c.promise;
-  const req: Request = { gen, boot, promise: Promise.resolve(null as unknown as Site) };
-  // The newest request's fate is every screen's of this page (HS review 1, M1; a browser tab has its own, R2-N1): on the way, not answered within SITE_BOUND_MS
-  // (slow, and still taken if it answers later), failed, or answered. A request a newer one replaced is not cancelled:
-  // the browser lets it finish, and its answer or failure changes nothing here, though a caller holding its promise
-  // still has it (HouseStage's loads, whose own tokens keep it out of the picture).
+  if (c && !fresh && (gen === undefined || c.gen === undefined || c.gen === gen)) return c.promise;
   set({ phase: 'loading', failed: null, retrying: fresh && status.phase !== 'ready' });
-  // The bound is the newest request's (bounded), and outlives a 409 (HS review 2, R2-M1): the server has reloaded past
-  // what was asked for, and the screens wait for the newer generation, which the socket brings and useSite then asks
-  // for. If it comes late or never, the bound still says slow and offers Try again, so nothing waits for ever.
-  bounded = req;
-  const slow = setTimeout(() => {
-    if (bounded === req) set({ phase: 'slow', retrying: false });
-  }, SITE_BOUND_MS);
-  // Under Node (the unit tests), a request never answered does not keep the process alive for the bound.
-  (slow as unknown as { unref?: () => void }).unref?.();
-  req.promise = fetchSite(gen).then(
-    (site) => {
-      clearTimeout(slow);
-      if (current === req) {
-        bounded = null;
-        set({ site, phase: 'ready', failed: null, retrying: false });
-      }
-      return site;
-    },
-    (err: unknown) => {
-      if (current === req) {
-        current = null;
-        // A 409 is no failure: the server's newer generation asks again (useSite, on its topic). Its bound runs on.
-        if (!(err instanceof GenChanged)) {
-          clearTimeout(slow);
-          bounded = null;
+  const req = {
+    gen,
+    promise: Promise.all([
+      getJSON<Wire>('site'),
+      getJSON<LibTravel[]>('travels').catch(() => [] as LibTravel[]),
+    ]).then(
+      ([w, travels]) => {
+        const site = adaptSite(w, travels);
+        if (current === req) {
+          wire = w;
+          set({ site, phase: 'ready', failed: null, retrying: false });
+          for (const fn of listeners) fn();
+        }
+        return site;
+      },
+      (err: unknown) => {
+        if (current === req) {
+          current = null;
           set({ phase: 'failed', failed: err instanceof Error ? err.message : String(err), retrying: false });
         }
-      } else clearTimeout(slow);
-      throw err;
-    },
-  );
+        throw err;
+      },
+    ),
+  };
   current = req;
-  asked = { gen, boot };
   return req.promise;
 }
 
-/** How long the site document may take before the screens waiting for it say so and offer to ask again (HS review 1, M1). */
-export const SITE_BOUND_MS = 20_000;
-
-/**
- * What every screen of this page knows of the site document (HS review 1, M1; another tab has its own: R2-N1): the newest one answered, and the newest request's
- * fate. loading: on the way (retrying: asked again by a person, from slow or failed); slow: not answered within
- * SITE_BOUND_MS; failed: answered with an error (failed says it); ready: answered.
- */
+/** What every screen knows of the site document: the newest answered, and the newest request's fate. */
 export interface SiteStatus {
   site: Site | null;
   phase: 'loading' | 'slow' | 'failed' | 'ready';
@@ -129,91 +68,283 @@ export interface SiteStatus {
 }
 
 let status: SiteStatus = { site: null, phase: 'loading', failed: null, retrying: false };
-let asked: { gen: number | undefined; boot: string | undefined } = { gen: undefined, boot: undefined };
-/** The request whose bound runs: the newest, until it is answered or fails (a 409 keeps it: R2-M1). */
-let bounded: Request | null = null;
-const listeners = new Set<() => void>();
+const statusListeners = new Set<() => void>();
 
 function set(next: Partial<SiteStatus>): void {
   status = { ...status, ...next };
-  for (const l of listeners) l();
+  for (const l of statusListeners) l();
 }
 
-/** siteStatus is the site document's status now (for useSyncExternalStore). */
 export function siteStatus(): SiteStatus {
   return status;
 }
 
-/** onSiteStatus calls back at every change of the status; it returns the way to stop. */
 export function onSiteStatus(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
+  statusListeners.add(listener);
+  return () => statusListeners.delete(listener);
+}
+
+/** onSite calls fn each time a new site document is loaded. */
+export function onSite(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+/** retrySite asks again while the newest request failed. */
+export function retrySite(): void {
+  if (status.phase !== 'slow' && status.phase !== 'failed') return;
+  loadSite(undefined, true).catch(() => undefined);
+}
+
+/** GenChanged says the server reloaded past the generation asked for. */
+export class GenChanged extends Error {}
+
+const kept = new Map<string, Promise<ArrayBuffer>>();
+
+async function fetchBytes(path: string): Promise<ArrayBuffer> {
+  const res = await fetch(url(path));
+  if (!res.ok) throw new Error(`The server answered ${res.status} for ${path}.`);
+  return res.arrayBuffer();
+}
+
+function keep(key: string, path: string, fresh: boolean): Promise<ArrayBuffer> {
+  if (fresh) kept.delete(key);
+  let p = kept.get(key);
+  if (!p) {
+    p = fetchBytes(path);
+    const mine = p;
+    kept.set(key, p);
+    p.catch(() => kept.get(key) === mine && kept.delete(key));
+    for (const k of kept.keys()) if (k !== key && k.split(':')[0] === key.split(':')[0]) kept.delete(k);
+  }
+  return p;
+}
+
+/** loadGeometry is the site's light table, kept while geometry_version is the same. */
+export function loadGeometry(site: Site, fresh = false): Promise<ArrayBuffer> {
+  return keep(`geometry:${site.geometry_version || site.gen}`, 'geometry', fresh);
+}
+
+/** loadScene is the scene model (.glb), kept while its version is the same; null for none. */
+export function loadScene(site: Site, fresh = false): Promise<ArrayBuffer> | null {
+  if (site.scene.kind === 'none' || !site.scene.url) return null;
+  return keep(`scene:${site.scene.version || site.gen}`, site.scene.url, fresh);
+}
+
+/** forgetSite drops the document held, so the next loadSite fetches it again. */
+export function forgetSite(): void {
+  current = null;
+}
+
+const BUILTIN = new Set(['local', 'index', 'plan']);
+
+/** title turns an id ("shed-north") into words ("Shed north"). */
+export function title(id: string): string {
+  const s = id.replace(/[-_]+/g, ' ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+type SpanT = [number, number];
+const lo = (s: SpanT) => Math.min(s[0], s[1]);
+const hi = (s: SpanT) => Math.max(s[0], s[1]);
+const overlap = (a: readonly SpanT[], b: readonly SpanT[]) => a.reduce((n, x) => n + b.reduce((m, y) => m + Math.max(0, Math.min(hi(x), hi(y)) - Math.max(lo(x), lo(y)) + 1), 0), 0);
+const count = (a: readonly SpanT[]) => a.reduce((n, x) => n + hi(x) - lo(x) + 1, 0);
+
+/** adaptSite makes the screens' site document from the server's. */
+export function adaptSite(w: Wire, travels: readonly LibTravel[]): Site {
+  const ctlIndex = new Map((w.controllers ?? []).map((c, i) => [c.id, i]));
+  const stripSpans = (w.strips ?? []).map((s): SpanT[] => (s.spans ?? []).map((p) => [p.light, p.light + p.last - p.first]));
+  const zoneSpans = new Map((w.zones ?? []).map((z) => [z.id, (z.spans ?? []).map((p) => [p[0] ?? 0, p[1] ?? 0] as SpanT)]));
+  const devices = (w.zones ?? []).filter((z) => z.dimmer || z.device);
+  // A device zone that only names another zone is that zone's dimmer, not a place of its own.
+  const aliasOf = new Map(devices.flatMap((z) => (z.includes?.length === 1 && z.includes[0]?.zone ? [[z.id, z.includes[0].zone] as const] : [])));
+  const placeZones = (w.zones ?? []).filter((z) => !aliasOf.has(z.id));
+  const placeOfDevice = (id: string) => aliasOf.get(id) ?? id;
+  const deviceOfPlace = new Map(devices.map((d) => [placeOfDevice(d.id), d.id]));
+  // The whole house: a place with every light, else one made for it.
+  const whole = placeZones.find((z) => w.lights > 0 && z.lights === w.lights)?.id;
+  const everything = whole ?? (w.lights > 0 ? 'all' : '');
+  const nameOf = (z: { id: string; name: string }) => (z.name === z.id ? title(z.id) : z.name);
+  const also = (id: string) => w.also?.[id] ?? [];
+  const rank = (list: readonly string[] | undefined, id: string) => {
+    const i = list?.indexOf(id) ?? -1;
+    return i < 0 ? Infinity : i;
+  };
+  const byOrder = <T,>(xs: T[], list: readonly string[] | undefined, id: (x: T) => string) => xs.sort((a, b) => rank(list, id(a)) - rank(list, id(b)));
+  const places: Place[] = byOrder(placeZones, w.order?.places, (z) => z.id).map((z) => {
+    const spans = zoneSpans.get(z.id) ?? [];
+    const strips: number[] = [];
+    const partial: number[] = [];
+    stripSpans.forEach((ss, i) => {
+      const n = overlap(ss, spans);
+      if (n > 0) strips.push(i);
+      if (n > 0 && n < count(ss)) partial.push(i);
+    });
+    const zones = devices.filter((d) => overlap(zoneSpans.get(d.id) ?? [], spans) > 0).map((d) => d.id);
+    const dev = deviceOfPlace.get(z.id);
+    return {
+      id: z.id, name: nameOf(z), also: also(z.id), ...(dev ? { zone: dev } : {}), ...(z.id === everything ? { everything: true } : {}),
+      ...(z.renamed ? { renamed: true } : {}), lights: z.lights, spans, strips, partial, zones,
+    };
+  });
+  if (everything === 'all') {
+    places.push({ id: 'all', name: 'Everything', everything: true, also: also('all'), lights: w.lights, spans: [[0, w.lights - 1]], strips: stripSpans.map((_, i) => i), partial: [], zones: devices.map((d) => d.id) });
+  }
+  const strips: Strip[] = (w.strips ?? []).map((s, i) => {
+    const ss = stripSpans[i] ?? [];
+    const own = places.find((p) => p.spans && count(p.spans) === count(ss) && overlap(p.spans, ss) === count(ss));
+    const containing = places.filter((p) => p !== own && overlap(p.spans ?? [], ss) === count(ss)).sort((a, b) => a.lights - b.lights);
+    const zone = devices.find((d) => overlap(zoneSpans.get(d.id) ?? [], ss) > 0)?.id ?? '';
+    const rung = (p: Place) => ({ place: p.id, name: p.name, also: also(p.id), named: true, ...(p.zone ? { zone: p.zone } : {}), ...(p.everything ? { everything: true } : {}), lights: p.lights });
+    return {
+      id: s.id, name: s.name, place: own?.id ?? `run:${s.id}`, controller: ctlIndex.get(s.controller) ?? 0,
+      spans: ss, first: Math.min(...ss.map(lo)), last: Math.max(...ss.map(hi)), ...(s.reversed ? { reversed: true } : {}), ...(s.renamed ? { renamed: true } : {}),
+      lights: s.lights, dead: s.dead, length: s.length_m, pitch: s.pitch, condition: s.condition as Strip['condition'], drawn: s.drawn, zone,
+      ladder: [own ? { ...rung(own), strip: true } : { place: `run:${s.id}`, name: s.name, also: also(`run:${s.id}`), strip: true, lights: s.lights }, ...containing.map(rung)],
+    };
+  });
+  const controllers: Controller[] = (w.controllers ?? []).map((c, i) => ({
+    id: c.id, name: c.name, first: c.base, lights: c.lights,
+    strips: strips.flatMap((s, k) => (s.controller === i ? [k] : [])),
+    at: c.at ? { x: c.at[0] ?? 0, y: c.at[1] ?? 0, z: c.at[2] ?? 0 } : null,
+    outputs: c.outputs ?? [],
+  }));
+  // The columns: each strip under the smallest place of whole strips holding it that is not a zone or the house, else its own.
+  const zonePlaces = new Set(devices.map((d) => placeOfDevice(d.id)));
+  const byPlace = new Map<string, Column>();
+  strips.forEach((s, k) => {
+    const p = places.filter((p) => !p.everything && !zonePlaces.has(p.id) && (p.partial ?? []).length === 0 && (p.strips ?? []).includes(k)).sort((a, b) => a.lights - b.lights)[0];
+    const id = p?.id ?? s.place;
+    const c = byPlace.get(id) ?? { place: id, name: p?.name ?? s.name, strips: [] };
+    c.strips!.push(k);
+    byPlace.set(id, c);
+  });
+  const columns = [...byPlace.values()].sort((a, b) => rank(w.order?.places, a.place) - rank(w.order?.places, b.place) || a.strips![0]! - b.strips![0]!);
+  const zones: Zone[] = byOrder([...devices], w.order?.zones, (d) => placeOfDevice(d.id)).map((d) => {
+    const ks = strips.flatMap((s, k) => (s.zone === d.id ? [k] : []));
+    return {
+      id: d.id, name: d.device?.name ?? nameOf(d), place: placeOfDevice(d.id), ...(d.travel ? { travel: d.travel } : {}),
+      strips: ks, columns: columns.filter((c) => c.strips!.some((k) => ks.includes(k))),
+    };
+  });
+  const nodes = (w.corners ?? []).flatMap((c) => (c.at ? [{ id: c.id, at: { x: c.at[0] ?? 0, y: c.at[1] ?? 0, z: c.at[2] ?? 0 } }] : []));
+  const kinds = new Set(['flow', 'local', 'index', 'axis', 'radial', 'route', 'plan', 'angular']);
+  // Each strip by itself, the wiring's order and the plan's are travels but not paths (workshop/paths).
+  const pathKinds = new Set(['flow', 'route', 'angular', 'radial', 'axis']);
+  const travelList: Travel[] = (travels.length > 0 ? travels : (w.travels ?? []).map((t) => ({ ...t, fields: { kind: t.kind } }))).map((t) => ({
+    id: t.id, name: 'name' in t && t.name ? t.name : title(t.id),
+    kind: (kinds.has(t.kind) ? t.kind : 'local') as Travel['kind'],
+    source: t.saved ? 'saved' : BUILTIN.has(t.id) ? 'builtin' : 'config',
+    path: pathKinds.has(t.kind), version: JSON.stringify(t.fields ?? {}), def: t.fields ?? {},
+    handle: handleOf(t.fields ?? { kind: t.kind }, nodes),
+  }));
+  const placeSpans = new Map(places.map((p) => [p.id, p.spans ?? []]));
+  const groups: Group[] = byOrder([...(w.groups ?? [])], w.order?.groups, (g) => g.id).map((g) => {
+    const lights = new Set<number>();
+    for (const id of g.zones ?? []) for (const sp of placeSpans.get(id) ?? []) for (let i = lo(sp); i <= hi(sp); i++) lights.add(i);
+    const sorted = [...lights].sort((a, b) => a - b);
+    const spans: SpanT[] = [];
+    for (const i of sorted) {
+      const last = spans[spans.length - 1];
+      if (last && last[1] === i - 1) last[1] = i;
+      else spans.push([i, i]);
+    }
+    return { id: g.id, name: g.name || title(g.id), places: g.zones ?? [], also: also(g.id), lights: lights.size, spans };
+  });
+  return {
+    gen: w.gen, lights: w.lights, everything, places, groups, new_group_after: '', columns, zones, strips, controllers,
+    travels: travelList, default_travel: w.default_travel,
+    patterns: (w.effects ?? []).map((e) => ({
+      id: e.id, name: e.name, ...(e.show ? { show: true } : {}), settings: (e.params ?? []) as Site['common_settings'],
+      ...(e.wled ? { wled: { fx: e.wled.fx, name: e.wled.name } } : {}), gaps: 'never',
+    })),
+    common_settings: (w.common ?? []) as Site['common_settings'],
+    palettes: (w.palettes ?? []).map((p) => ({
+      id: p.id, name: p.name, ...(p.wled === undefined ? {} : { wled: p.wled }),
+      stops: (p.stops ?? []).map((s) => ({ at: Number(s?.[0] ?? 0), color: String(s?.[1] ?? '#000000') })),
+      ...(p.interpolate === 'step' ? { step: true } : {}), ...(p.wrap ? { wrap: true } : {}),
+    })),
+    cameras: w.camera ? [{ id: 'default', name: 'Default', ...w.camera }] : [],
+    nodes,
+    scene: w.scene
+      ? { kind: 'model', url: 'scene', version: w.scene.version, layers: w.scene.layers as Site['scene']['layers'], ...(w.auto_rotate ? { auto_rotate: true } : {}) }
+      : { kind: 'none', url: '', version: '', layers: [] },
+    geometry_version: w.geometry_version,
+  };
+}
+
+/** handleOf is a travel's handle, from its definition: what it draws on the house and its two directions' words. */
+export function handleOf(def: Def, nodes: readonly NodeAt[]): TravelHandle {
+  const pt = (p: HandlePoint): TravelPoint => ({ ...(p.node ? { node: p.node } : {}), at: p.at ? { x: p.at[0], y: p.at[1], z: p.at[2] } : null });
+  const at = (v: unknown) => {
+    const p = pointOf(v, nodes);
+    return p ? { start: pt(p) } : {};
+  };
+  switch (kindOf(def)) {
+    case 'flow':
+      return { kind: 'path', ...(typeof def.origin === 'string' ? at(def.origin) : {}), ...directionWords({ kind: 'path' }) };
+    case 'axis': {
+      const dir = axisDirection(def, nodes);
+      const [x, y, z] = dir;
+      const across = Math.hypot(x, y);
+      const upright = Math.abs(z) > across;
+      return { kind: 'arrow', direction: { x, y, z }, upright, ...(across > 1e-9 ? { heading: wrap((Math.atan2(y, x) * 180) / Math.PI) } : {}), ...directionWords({ kind: 'arrow', dir, upright }) };
+    }
+    case 'radial':
+      return { kind: 'pin', ...at(def.center), horizontal: def.horizontal === true, ...directionWords({ kind: 'pin' }) };
+    case 'angular':
+      return { kind: 'around', ...at(def.center), lap: meters(def.lap) ?? 10, angle: degrees(def.angle) ?? 0, ...directionWords({ kind: 'around' }) };
+    case 'route': {
+      const pts = Array.isArray(def.points) ? (def.points as unknown[]) : [];
+      const lap = meters(def.lap);
+      return { kind: 'route', points: pts.map((p) => pt(pointOf(p, nodes) ?? { node: '', at: null })), closed: def.closed !== false, ...(lap !== null ? { lap } : {}), ...directionWords({ kind: 'route' }) };
+    }
+  }
+  return { kind: 'none', ...directionWords({ kind: 'none' }) };
+}
+
+/**
+ * lightOf is GET /lights/{pixel}'s reply as the screens read it: its strip
+ * by index, its number along the strip, its place and zone from the strip,
+ * and the output it is on from its controller's outputs.
+ */
+export function lightOf(w: WireLight, site: Site): Light {
+  const strip = w.strip ? (site.strips?.findIndex((s) => s.id === w.strip) ?? -1) : -1;
+  const s = strip >= 0 ? site.strips?.[strip] : undefined;
+  const ctl = site.controllers?.find((c) => c.id === w.controller);
+  const out = ctl?.outputs?.find((o) => w.index >= o.start && w.index < o.start + o.count);
+  return {
+    gen: site.gen,
+    pixel: w.light,
+    strip,
+    strip_id: w.strip ?? '',
+    number: w.offset + 1,
+    of: s?.lights ?? 0,
+    place: s?.place ?? '',
+    zone: s?.zone ?? w.zones?.[0] ?? '',
+    controller: w.controller,
+    output: out?.output ?? 0,
+    index: w.index,
+    output_light: out ? w.index - out.start + 1 : 0,
+    position: s?.drawn ? 'estimated' : 'none',
+    dead: w.dead,
   };
 }
 
 /**
- * retrySite asks again for what the newest request asked for, as a new request, only while that one is slow or failed:
- * a retry on the way is not asked again until it is answered or reaches the bound (HS review 1, M2).
+ * pitchOf is the pitch the engine resolves a place's lengths at: the most
+ * common strip pitch among its lights, the smaller on a tie; 0 for none.
  */
-export function retrySite(): void {
-  if (status.phase !== 'slow' && status.phase !== 'failed') return;
-  loadSite(asked.gen, asked.boot, true).catch(() => undefined);
-}
-
-/** GenChanged says the server reloaded past the generation asked for: fetch the site again. */
-export class GenChanged extends Error {}
-
-async function fetchBytes(path: string): Promise<ArrayBuffer> {
-  const res = await fetch(apiURL(base(), path));
-  if (res.status === 409) throw new GenChanged('The config was reloaded.');
-  if (!res.ok) throw new Error(`The server answered ${res.status} for ${path.replace(/\?.*/, '')}.`);
-  return res.arrayBuffer();
-}
-
-/**
- * Kept files, by version, each with the generation its request was made
- * at. The same content asked for at another generation shares the request,
- * but the server's refusal of that request (409: it has reloaded past its
- * generation) is not a refusal for the caller's: then the caller asks
- * again at its own.
- */
-const kept = new Map<string, { gen: number; promise: Promise<ArrayBuffer> }>();
-
-function keep(key: string, gen: number, path: string, fresh = false): Promise<ArrayBuffer> {
-  // fresh (the house's Try again, HS): a new request whatever is kept or on the way, which then is the one kept.
-  if (fresh) kept.delete(key);
-  const k = kept.get(key);
-  if (k) {
-    if (k.gen === gen) return k.promise;
-    return k.promise.catch((err: unknown) => {
-      if (err instanceof GenChanged) return keep(key, gen, path);
-      throw err;
-    });
+export function pitchOf(site: Site | null, spans: readonly (readonly [number, number])[]): number {
+  const n = new Map<number, number>();
+  for (const s of site?.strips ?? []) {
+    if (!s.pitch) continue;
+    let k = 0;
+    for (const [a, b] of s.spans ?? []) for (const [c, d] of spans) k += Math.max(0, Math.min(b, d) - Math.max(a, c) + 1);
+    if (k > 0) n.set(s.pitch, (n.get(s.pitch) ?? 0) + k);
   }
-  const entry = { gen, promise: fetchBytes(path) };
-  kept.set(key, entry);
-  // Forgotten on failure, before any caller's own handling runs, so asking again fetches again.
-  entry.promise.catch(() => {
-    if (kept.get(key) === entry) kept.delete(key);
-  });
-  // Only the newest of each kind is worth keeping.
-  for (const other of kept.keys()) if (other !== key && other.split(':')[0] === key.split(':')[0]) kept.delete(other);
-  return entry.promise;
-}
-
-/** loadGeometry is the site's light table, kept while geometry_version is the same; fresh asks again. */
-export function loadGeometry(site: Site, fresh = false): Promise<ArrayBuffer> {
-  return keep(`geometry:${site.geometry_version || site.gen}`, site.gen, `geometry?gen=${site.gen}`, fresh);
-}
-
-/** loadScene is the scene model (.glb), kept while scene.version is the same; null for none; fresh asks again. */
-export function loadScene(site: Site, fresh = false): Promise<ArrayBuffer> | null {
-  if (site.scene.kind === 'none' || !site.scene.url) return null;
-  return keep(`scene:${site.scene.version || site.gen}`, site.gen, site.scene.url, fresh);
-}
-
-/** forgetSite drops the document held, so the next loadSite fetches it again (the config was reloaded). */
-export function forgetSite(): void {
-  current = null;
+  let best = 0;
+  let bestN = 0;
+  for (const [p, k] of n) if (k > bestN || (k === bestN && p < best)) [best, bestN] = [p, k];
+  return best;
 }

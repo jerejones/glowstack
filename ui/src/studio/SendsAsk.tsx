@@ -19,7 +19,7 @@
 // Keyed by the list by its caller, so a list that changes is seen again.
 
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { Site, TryOn } from '../api/types.gen.ts';
+import type { Site, TryOn } from '../api/model.ts';
 import { ConfirmDialog } from '../kit/Overlays.tsx';
 import { Sends } from './Sends.tsx';
 import { seenToEnd } from './sendsSeen.ts';

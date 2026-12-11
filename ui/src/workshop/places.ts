@@ -17,7 +17,7 @@
 // place of several strips are its strips. Which strips make a place, and
 // its zone, are the config's: nothing here offers to change either.
 
-import type { Group, Place, Site, TimedLook } from '../api/types.gen.ts';
+import type { Group, Place, Site, TimedLook } from '../api/model.ts';
 import { joinNames } from '../app/placeLine.ts';
 import { zonesOf, type Shape } from './views/places.ts';
 import { CONDITION_WORDS } from './health.ts';
@@ -166,7 +166,7 @@ export function treeOf(site: Site): Tree {
     into(GROUPS, g.id);
     return {
       key: `group:${g.id}`, id: g.id, kind: 'group', name: g.name, lights: g.lights, strips: 0, line: joinNames((g.places ?? []).map((id) => nameOf(site, id)), 'commas'),
-      column: false, fromConfig: !!g.config, renamed: !!g.renamed && !!g.config_name, list: GROUPS, notWired: false, also: [], children: [],
+      column: false, fromConfig: !!g.config, renamed: !!g.renamed && !!g.config_name, list: GROUPS, notWired: false, also: [...(g.also ?? [])], children: [],
     };
   });
 

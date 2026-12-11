@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/units"
@@ -60,6 +61,42 @@ type ControllerPower struct {
 	// Known is false when the controller has no LED current set, so the
 	// figures mean nothing.
 	Known bool `json:"known"`
+	// Held is true when its limit holds its lights back.
+	Held    bool          `json:"held"`
+	Outputs []OutputPower `json:"outputs"`
+}
+
+// OutputPower is one output's estimate. FullMA is what it would draw with
+// every light fully on (0: not known).
+type OutputPower struct {
+	Output      int     `json:"output"`
+	MaxMA       float64 `json:"max_ma"` // 0: no limit
+	DrawnMA     float64 `json:"drawn_ma"`
+	RequestedMA float64 `json:"requested_ma"`
+	FullMA      float64 `json:"full_ma"`
+	Held        bool    `json:"held"`
+}
+
+// held says a limit asks its lights for less than all of their brightness.
+func held(m output.MeterReport) bool { return m.MaxMA > 0 && m.Need < 0.999 }
+
+// fullOn is what output n of controller id draws with every light fully on, or 0.
+func fullOn(cfg *config.Config, id string, n int) float64 {
+	c, ok := cfg.Controller(id)
+	if !ok || !c.Power.KnowsCurrent() {
+		return 0
+	}
+	ma := c.Power.LedMA
+	light := ma.R + ma.G + ma.B
+	if c.Channels == "rgbw" {
+		light += ma.W
+	}
+	for _, o := range c.Outputs {
+		if o.Number == n {
+			return float64(o.Count) * (light + ma.Idle)
+		}
+	}
+	return 0
 }
 
 // power is the pipeline's latest report, nil when the stage makes none.
@@ -76,10 +113,23 @@ func (api *API) powerSummary() *Power {
 	if !ok {
 		return nil
 	}
+	return powerSummary(rep, api.app.Current().Config)
+}
+
+// powerSummary is a power report as the API gives it: each controller's
+// figures and, under it, its outputs'.
+func powerSummary(rep output.PowerReport, cfg *config.Config) *Power {
 	p := &Power{Scale: round(rep.Scale, 4), Controllers: []ControllerPower{}}
 	for _, c := range rep.Controllers {
-		p.Controllers = append(p.Controllers, ControllerPower{ID: c.Controller, MaxMA: c.MaxMA,
-			RequestedMA: round(c.RequestedMA, 1), DrawnMA: round(c.DrawnMA, 1), Known: c.Known})
+		cp := ControllerPower{ID: c.Controller, MaxMA: c.MaxMA, RequestedMA: round(c.RequestedMA, 1), DrawnMA: round(c.DrawnMA, 1),
+			Known: c.Known, Held: held(c), Outputs: []OutputPower{}}
+		for _, o := range rep.Outputs {
+			if o.Controller == c.Controller {
+				cp.Outputs = append(cp.Outputs, OutputPower{Output: o.Output, MaxMA: o.MaxMA, DrawnMA: round(o.DrawnMA, 1), RequestedMA: round(o.RequestedMA, 1),
+					FullMA: round(fullOn(cfg, o.Controller, o.Output), 1), Held: held(o)})
+			}
+		}
+		p.Controllers = append(p.Controllers, cp)
 		if c.Known {
 			p.DrawnMA += c.DrawnMA
 			p.RequestedMA += c.RequestedMA

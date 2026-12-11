@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Setting, Travel } from '../api/types.gen.ts';
+import type { Setting, Travel } from '../api/model.ts';
 import { sections } from '../kit/settings.ts';
 import { mainSettings, moreWords, shownOnAdjust, stayWords, travelTiles } from './adjust.ts';
 

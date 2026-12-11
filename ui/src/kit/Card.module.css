@@ -21,17 +21,6 @@
   background: var(--s2);
 }
 
-/* Someone else changed it: one pulse of the surface. */
-.pulse {
-  animation: pulse var(--dur-pulse) var(--ease-out) 1;
-}
-
-@keyframes pulse {
-  40% {
-    background: var(--s3);
-  }
-}
-
 /* Taken off: it folds away, then the screen removes it. */
 .leaving {
   max-height: 240px; /* where the fold starts: taller than any card */

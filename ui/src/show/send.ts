@@ -39,11 +39,11 @@
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useSubjectOf } from '../kit/subject.ts';
 import { act, pressAct } from '../api/client.ts';
-import type { Outcome, Pressed } from '../api/commands.ts';
-import { createSender, type Sender, type Values } from '../api/sender.ts';
+import type { Outcome, Pressed } from '../api/http.ts';
+import { createSender, type Sender, type Values } from '../api/drag.ts';
 import type { Phase } from '../kit/setting.ts';
 import type { SendMeta } from '../kit/setting.ts';
-import type { Rehearse, ShowActAdd, ShowCueAdd, ShowCueChange, ShowSaveShown, ShowSet, ShowView } from '../api/types.gen.ts';
+import type { Rehearse, ShowActAdd, ShowCueAdd, ShowCueChange, ShowSaveShown, ShowSet, ShowView } from '../api/model.ts';
 import { ending, lockedFor } from '../app/lock.ts';
 import { abandonEverywhere } from '../kit/press.ts';
 import { failure } from '../app/useLive.ts';

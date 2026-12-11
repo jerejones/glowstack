@@ -4,16 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dimmerRows, loweredBy, offLine } from './dimmers.ts';
+import { dimmerRows, loweredBy } from './dimmers.ts';
 
-// The clock reads the line's own moment, in UTC; anything else is a wrong argument.
-const clock = (ms: number) => (ms === Date.parse('2031-02-04T20:17:00Z') ? '8:17 pm' : `not the line's moment: ${ms}`);
-
-test('a dimmer at 0% says who set it and when, or that it is not known', () => {
-  assert.equal(offLine({ by: { kind: 'automation', label: 'Home Assistant' }, at: '2031-02-04T20:17:00Z' }, clock), 'Off · by Home Assistant, 8:17 pm');
-  assert.equal(offLine({ by: null, at: null }, clock), 'Off · who set it is not known');
-  assert.equal(offLine({ by: { kind: 'cli', label: 'Command line' }, at: null }, clock), 'Off · by Command line');
-});
 
 // FX1c, PT1: a zone's line says what the server measured for that zone (a look's cells and cover per column of the site)
 // and whether its strips can light, never an overlap of places. An invented site: eight strips, one column each; the
@@ -57,7 +49,7 @@ test("each zone's line is the server's claim about it, worded: a table (FX1c, PT
   ];
   const at = (zone: string, level = 0.8) => ({ zone, name: zone, level, by: null, at: null });
   const names = ['lit', 'covered', 'unwired', 'partly', 'mixedUnableOnly', 'houseZero', 'lookZero', 'dark', 'silent', 'notMeasured', 'empty', 'noClaim'];
-  const rows = dimmerRows({ house: { level: 1, by: null, at: null }, zones: [...names.map((z) => at(z)), at('zero', 0)] }, site, claims, states, clock);
+  const rows = dimmerRows({ house: { level: 1, by: null, at: null }, zones: [...names.map((z) => at(z)), at('zero', 0)] }, site, claims, states);
   assert.deepEqual(
     rows.map((r) => [r.zone, r.sub, r.mark ?? null, r.off]),
     [
@@ -74,7 +66,7 @@ test("each zone's line is the server's claim about it, worded: a table (FX1c, PT
       ['notMeasured', 'Not known yet', 'unanswered', false],
       ['empty', 'Nothing showing', null, false],
       ['noClaim', '', null, false],
-      ['zero', 'Off · who set it is not known', null, true],
+      ['zero', 'Off', null, true],
     ],
   );
   // Never "showing" where the server counted nothing lit, whatever is laid on it.

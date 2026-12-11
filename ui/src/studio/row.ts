@@ -27,7 +27,7 @@
 //     look stays and what shows there instead.
 
 import { placeLine } from '../app/placeLine.ts';
-import type { HouseLook, Site, TryOnLook } from '../api/types.gen.ts';
+import type { HouseLook, Site, TryOnLook } from '../api/model.ts';
 import type { Col, Row } from './stack.ts';
 import { lightsOf, meets, setOf, within, without, withPlace, whereOf, type Lookup, type PlaceSet, type Range } from '../app/placeSet.ts';
 

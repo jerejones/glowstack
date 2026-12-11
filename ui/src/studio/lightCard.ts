@@ -11,7 +11,7 @@
 // are the desk's own (the phone's one-light screen has its own). Pure, so
 // node --test runs it.
 
-import type { Dimmers, HouseLook, Light, Site, TryOnLook } from '../api/types.gen.ts';
+import type { Dimmers, HouseLook, Light, Site, TryOnLook } from '../api/model.ts';
 import { lightTitle } from '../app/page.ts';
 import type { Lookup } from '../app/placeSet.ts';
 

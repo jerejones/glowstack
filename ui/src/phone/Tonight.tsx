@@ -23,9 +23,9 @@ import { createContext, useContext, useEffect, useRef, useState, type PointerEve
 import { lookRef } from '../app/lookRef.ts';
 import { useLink } from '../api/connection.ts';
 import { pressAct } from '../api/client.ts';
-import { createSender, under, type Sender } from '../api/sender.ts';
-import type { Outcome } from '../api/commands.ts';
-import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
+import { createSender, under, type Sender } from '../api/drag.ts';
+import type { Outcome } from '../api/http.ts';
+import type { HouseLook, LibraryLook } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { LazyHouse as HouseStage } from './LazyHouse.tsx';
 import { KeyMark } from '../app/KeyMark.tsx';
@@ -60,8 +60,6 @@ import { useFitStage } from './useFitStage.ts';
 import { useHeld } from '../app/pressHold.ts';
 import { houseKinds, kindStrips } from '../app/keyKinds.ts';
 import { usePinnedHeight } from './pinned.ts';
-import { tagText } from '../app/others.ts';
-import { useMark } from '../app/useOthers.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Tonight.module.css';
 import text from '../styles/type.module.css';
@@ -109,7 +107,7 @@ export interface Acts {
  *   link is back takes nothing off. The controls inside claim their own
  *   touches first, and keep their own gates and clicks (data-stays-live).
  */
-function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: () => void; pulse: boolean; children: ReactNode }) {
+function Swipeable({ name, onAway, children }: { name: string; onAway: () => void; children: ReactNode }) {
   const [dx, setDx] = useState(0);
   const { report, claim, guard } = useGated({ changesLights: true });
   const takeOff = report('away', onAway);
@@ -134,7 +132,6 @@ function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: ()
       <div
         className={cx(styles.swipe)}
         data-swiping={dx < 0 || undefined}
-        data-pulse={pulse || undefined}
         onPointerDown={(e: PointerEvent<HTMLElement>) => {
           const el = e.currentTarget;
           const owned = !!(e.target as Element).closest('[data-own-touch], button, a, input, [role="button"], [role="slider"]');
@@ -164,14 +161,13 @@ export function LookCard({ look, of, place, now, stale, acts, leaving, keep = fa
   // An end past the next hours is said on the house's clock (app/wallEnd.ts), never the phone's.
   const left = timeLeft(look.until, now, (ms) => (look.ends ? endWords(look.ends, phoneZone(), now) : clock(ms)));
   const form = cardForm(look);
-  const mark = useMark('look', look.id);
   const inCard = useContext(InCard);
   const takeOff = () => acts.takeOff(look.id);
   const error = acts.errors.get(look.id);
   return (
-    <Swipeable name={look.name} onAway={takeOff} pulse={mark.pulse}>
+    <Swipeable name={look.name} onAway={takeOff}>
       {/* With the amber line in place of its place, the card's own name still says where it is. */}
-      <Card className={cx(styles.card)} pulse={mark.pulse} leaving={leaving} label={form.kind === 'amber' ? `${look.name} on ${place}` : undefined}>
+      <Card className={cx(styles.card)} leaving={leaving} label={form.kind === 'amber' ? `${look.name} on ${place}` : undefined}>
         {/* The newest card's name and its top row of controls, kept whole on the first screen at any size; its strip
             too where the screen is 360 px wide or more (FX1c, M4: data-fit-keep, useFitStage). */}
         <div className={cx(styles.top)} data-fit-keep={keep || undefined}>
@@ -196,11 +192,6 @@ export function LookCard({ look, of, place, now, stale, acts, leaving, keep = fa
             <ToAdjust look={look} />
           </span>
         </div>
-        {mark.tag && (
-          <p className={cx(styles.tagLine)}>
-            <span className={cx(text.b, styles.left)}>{tagText({ label: mark.tag })}</span>
-          </p>
-        )}
         {form.kind === 'amber' && (
           <Link to={pathTo('why-look', { look: look.id })} className={cx(text.b, styles.amber)} data-stays-live {...(inCard ? outward : {})}>
             <Icon name="alert" size={18} />
@@ -264,13 +255,12 @@ export function LookLine({ look, of, place, now, stale, acts, leaving, keep = fa
   // An end past the next hours is said on the house's clock (app/wallEnd.ts), never the phone's.
   const left = timeLeft(look.until, now, (ms) => (look.ends ? endWords(look.ends, phoneZone(), now) : clock(ms)));
   const form = cardForm(look);
-  const mark = useMark('look', look.id);
   const inCard = useContext(InCard);
   const takeOff = () => acts.takeOff(look.id);
   const error = acts.errors.get(look.id);
   return (
-    <Swipeable name={look.name} onAway={takeOff} pulse={mark.pulse}>
-      <div className={cx(styles.line, form.kind === 'unwired' && styles.unwired, mark.pulse && styles.linePulse, leaving && styles.lineLeaving)} data-fit-keep={keep || undefined}>
+    <Swipeable name={look.name} onAway={takeOff}>
+      <div className={cx(styles.line, form.kind === 'unwired' && styles.unwired, leaving && styles.lineLeaving)} data-fit-keep={keep || undefined}>
         <LookRibbon of={of} width={28} height={20} round={false} off={stale || form.kind === 'unwired'} />
         <p className={cx(text.b, styles.lineWords)}>
           <span className={cx(styles.lineName)}>{look.name}</span> on {place}
@@ -290,17 +280,11 @@ export function LookLine({ look, of, place, now, stale, acts, leaving, keep = fa
           <ToAdjust look={look} />
         </span>
         {/* Its state on a full-width row under its name, never squeezed beside its buttons (FX1, D10). */}
-        {(form.kind !== 'card' || left || mark.tag) && (
+        {(form.kind !== 'card' || left) && (
           <p className={cx(text.b, styles.lineState)} data-line-state>
             {/* A line that carries state: the ordinary small body size, not the smallest (FX1c, PT23). */}
             {[form.kind === 'unwired' ? WORDS.notWiredYet : form.kind === 'hidden' ? capital(form.text) : null, left].filter(Boolean).join(' · ')}
             {form.kind === 'amber' && <span className={cx(styles.amberWords)}>{WORDS.notShowing(form.text)}</span>}
-            {mark.tag && (
-              <>
-                {' '}
-                <span className={cx(text.b, styles.left)}>{tagText({ label: mark.tag })}</span>
-              </>
-            )}
           </p>
         )}
       </div>
@@ -321,18 +305,13 @@ export function Over({ words }: { words: string }) {
  */
 function DimmersButton() {
   const dimmers = useTopic('dimmers');
-  const mark = useMark('dimmer', '');
   const house = dimmers?.house.level ?? 1;
   const anyOff = house === 0 || (dimmers?.zones ?? []).some((z) => z.level === 0);
   return (
     <span className={cx(styles.pillWith)}>
-      <span className={cx(mark.pulse && styles.pillPulse)} data-pulse={mark.pulse || undefined}>
-        <Button tone="pill" size="sm" icon="dimmer" trail="right" warn={anyOff} onPress={() => navigate(pathTo('dimmers'))}>
-          {WORDS.dimmersPill(percent(house))}
-        </Button>
-      </span>
-      {/* Who changed the whole house, for a minute; it waits while a thumb is down (useMark), so nothing moves under it. */}
-      {mark.tag && <span className={cx(text.m, styles.left)}>{tagText({ label: mark.tag })}</span>}
+      <Button tone="pill" size="sm" icon="dimmer" trail="right" warn={anyOff} onPress={() => navigate(pathTo('dimmers'))}>
+        {WORDS.dimmersPill(percent(house))}
+      </Button>
     </span>
   );
 }

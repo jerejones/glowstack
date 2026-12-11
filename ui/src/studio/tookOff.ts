@@ -8,7 +8,7 @@
 // look: a take-off answered late, after another row was chosen, leaves the
 // newer choice alone (WP9 review 1, S3). Pure, so node --test runs it.
 
-import type { Outcome } from '../api/commands.ts';
+import type { Outcome } from '../api/http.ts';
 import { refusedText } from '../app/edits.ts';
 
 export interface TookOffNow {

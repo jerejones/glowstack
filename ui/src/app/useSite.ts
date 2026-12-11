@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { GenChanged, loadSite, onSiteStatus, siteStatus, type SiteStatus } from '../api/site.ts';
-import type { Site } from '../api/types.gen.ts';
+import type { Site } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
 
 /** useSiteStatus is the site document's status, shared by every screen of this page (api/site.ts, HS review 1, M1). */
@@ -61,7 +61,7 @@ export function useSiteLoad(): SiteLoad {
     const fresh = attempt !== asked.current;
     asked.current = attempt;
     setFailed(null);
-    loadSite(gen, undefined, fresh).then(
+    loadSite(gen, fresh).then(
       (s) => live && setSite(s),
       (err: unknown) => {
         if (live && !(err instanceof GenChanged)) setFailed(err instanceof Error ? err.message : String(err));

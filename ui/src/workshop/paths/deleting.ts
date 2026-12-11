@@ -15,7 +15,7 @@
 // it was sent, and the list lacks the path when it is refused; it is
 // retired by the next delete of the path or by the path seen saved.
 
-import type { Outcome } from '../../api/commands.ts';
+import type { Outcome } from '../../api/http.ts';
 import { registerTravelDeletes } from '../../app/houseDiag.ts';
 
 /** One delete this screen sent and has no answer to yet. */

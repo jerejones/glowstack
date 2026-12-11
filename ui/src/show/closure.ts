@@ -18,7 +18,7 @@
 //     It names the root's saved version, never an inner show's (review 1,
 //     M2), and says which shows must be saved first.
 
-import type { ShowSaveShown, ShowView } from '../api/types.gen.ts';
+import type { ShowSaveShown, ShowView } from '../api/model.ts';
 
 /** The fields of a view these rules read. */
 export type ClosureView = Pick<ShowView, 'show' | 'name' | 'version' | 'draft' | 'changed' | 'unsaved' | 'saved' | 'drawn' | 'problem' | 'contains' | 'source'>;

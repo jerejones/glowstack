@@ -14,7 +14,7 @@
 // already on the house or a look put on; with more than one, the count.
 // Pure, so node --test runs it (sends.test.ts).
 
-import type { TryOnLook } from '../api/types.gen.ts';
+import type { TryOnLook } from '../api/model.ts';
 import { changing } from '../app/tryEdit.ts';
 
 export interface SendRow {

@@ -25,7 +25,7 @@ test('a look or a pattern with no thumbnail on the server has no sprite, asked f
   assert.equal(await loadSprite({ look: 'quiet blue' }), null);
   assert.equal(await loadSprite({ pattern: 'Ripple' }), null);
   assert.equal(await loadSprite({ look: 'quiet blue' }), null, 'a second picture of it');
-  assert.deepEqual(asked.splice(0), ['http://h/api/ui/v1/looks/quiet%20blue/thumb.png', 'http://h/api/ui/v1/patterns/Ripple/thumb.png']);
+  assert.deepEqual(asked.splice(0), ['http://h/api/v1/presets/quiet%20blue/thumb.png', 'http://h/api/v1/effects/Ripple/thumb.png']);
 });
 
 test('a request that failed is forgotten: the next picture of that look asks again', async () => {

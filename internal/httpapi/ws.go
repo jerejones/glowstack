@@ -37,7 +37,10 @@ package httpapi
 // alone, the saved show or the client's draft of it (spec), on its own
 // clock. Neither changes the house, and both end when the connection
 // does: the client owns its drafts and sends them again on reconnect.
+// A try-on layer's id keeps its seed and phase while others come and go.
 // Problems with a preview come back as {"type": "error", "error": ...}.
+// The server sends {"type": "ping"} every few seconds, so a client can
+// tell a silent link from a live one.
 
 import (
 	"context"
@@ -205,7 +208,9 @@ func (api *API) topic(t string) (any, error) {
 		return api.dimmersReply(), nil
 	case "presets":
 		return api.presetList(), nil
-	case "shows", "schedule":
+	case "schedule":
+		return api.scheduleState()
+	case "shows":
 		for _, k := range libraries {
 			if k.name == t {
 				h, unlock := api.app.LockData()
@@ -307,6 +312,10 @@ func (api *API) ws(w http.ResponseWriter, r *http.Request) {
 			}
 			pctx, done := context.WithTimeout(ctx, pingWait)
 			err := ws.Ping(pctx)
+			if err == nil {
+				// Browsers can't see protocol pongs: this tells the client the link is alive.
+				err = ws.Write(pctx, websocket.MessageText, []byte(`{"type":"ping"}`))
+			}
 			done()
 			if err != nil {
 				return
@@ -484,7 +493,9 @@ func (api *API) newPreview(was *preview, m ClientMessage) (*preview, error) {
 			if err != nil {
 				return nil, fmt.Errorf("layer %d: %v", i+1, err)
 			}
-			l.ID = fmt.Sprintf("try:%d", i)
+			if l.ID == "" {
+				l.ID = fmt.Sprintf("try:%d", i)
+			}
 			if old := was.layer(l.ID); old != nil {
 				l.Seed, l.Created, l.Updated, l.Phase = old.Seed, old.Created, now, old.Phase
 				v.Engine.Rephase(*old, &l, now)

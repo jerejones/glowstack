@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // A look's thumbnail: a sprite of a short strip of lights rendered by the
-// real pattern, one row per frame (GET looks/{id}/thumb.png, or
-// patterns/{id}/thumb.png for a raw pattern at its defaults). Its headers
+// real pattern, one row per frame (GET presets/{id}/thumb.png, or
+// effects/{id}/thumb.png for a raw pattern at its defaults). Its headers
 // say how many frames, at what rate, and which row is the look at rest:
 // what reduced motion shows, and where a still picture takes its colors.
 //
@@ -56,8 +56,8 @@ const sprites = new Map<string, Promise<Sprite | null>>();
 
 function path(of: ThumbOf): string {
   if ('url' in of) return of.url;
-  if ('pattern' in of) return `patterns/${encodeURIComponent(of.pattern)}/thumb.png`;
-  return `looks/${encodeURIComponent(of.look)}/thumb.png`;
+  if ('pattern' in of) return `effects/${encodeURIComponent(of.pattern)}/thumb.png`;
+  return `presets/${encodeURIComponent(of.look)}/thumb.png`;
 }
 
 async function fetchSprite(url: string): Promise<Sprite | null> {

@@ -18,8 +18,8 @@ import type { Box } from '../../house/geometry.ts';
 import { boxOf, CAL_THINGS } from './cal.ts';
 import { failure, useLive } from '../../app/useLive.ts';
 import { press } from '../../api/client.ts';
-import { CONFIRM_MS, type Outcome, type Sent } from '../../api/commands.ts';
-import type { Site, StripProgress, GapProgress, CornerInfo } from '../../api/types.gen.ts';
+import { CONFIRM_MS, type Outcome, type Sent } from '../../api/http.ts';
+import type { Site, StripProgress, GapProgress, CornerInfo } from '../../api/model.ts';
 import { Button } from '../../kit/Button.tsx';
 import { BrightnessStrip } from '../../kit/BrightnessStrip.tsx';
 import { Choice } from '../../kit/Choice.tsx';
@@ -646,16 +646,14 @@ export function AnswerButton({ a, shell, busy = false, error, onPress, disabled 
   );
 }
 
-/** The line that says what was just done, with its Undo (the session's last step, whoever made it), and the last minute's line. */
+/** The line that says what was just done, with its Back, and the last minute's line. */
 /** noBack: the line is drawn outside a point's subject (wall photo mode), so a pass's Back is not offered there. */
 /** where: the screen it is on, for whether a corner's line names its strip (FX5b, WR3): a point's, the start screen, the list. */
 export function DoneLine({ s, now, shell, noBack = false, where = 'point' }: { s: Session; now: number; shell: Shell; noBack?: boolean; where?: 'point' | 'list' | 'start' }) {
   const acts = useSessionActs();
   const unit = useUnit(); // a gap's length in this device's unit, followed (WS37; FX3b review 1, S2)
   const d = doneLine(s, unit, where);
-  const undo = useOutcome();
   const keep = useOutcome();
-  const waiting = useWaiting(); // a save's outcome not known: what acts on the session as it was waits (FX3b review 2, M1)
   const left = s.lighting && s.stops_at ? (Date.parse(s.stops_at) - now) / 1000 : null;
   const stops = stopsLine(left);
   if (!d && !stops) return null;
@@ -685,10 +683,6 @@ export function DoneLine({ s, now, shell, noBack = false, where = 'point' }: { s
           )}
           {d.back && s.target && !noBack ? (
             <BackButton back={d.back} shell={shell} rev={s.rev} />
-          ) : d.undo && d.step ? (
-            <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'sm'} icon="undo" label={undo.refused ? `${SAY.tryAgain}: undo calibration’s last step: ${d.undo}` : `Undo calibration’s last step: ${d.undo}`} className={cx(shell === 'phone' && styles.big)} changesLights busy={undo.busy || waiting} error={undo.error} onPress={() => undo.run(acts.undo(d.step!), undefined, { kind: 'undo', entered: `"${d.text}"`, ref: { kind: 'undo', step: d.step! } })}>
-              {retryWords(undo.refused, d.undoWords ?? '')}
-            </Button>
           ) : null}
         </div>
       )}

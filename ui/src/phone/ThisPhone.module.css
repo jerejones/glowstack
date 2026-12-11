@@ -31,12 +31,6 @@
   border-radius: var(--radius-20);
 }
 
-.name {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-10);
-}
-
 .says {
   color: var(--t2);
 }

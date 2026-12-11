@@ -11,7 +11,7 @@
 // M4), it was saved (nothing said: the editor finishes, as when done), or it
 // stays not known (review 2, B3). Pure (saveWords.test.ts).
 
-import type { Known } from '../api/known.ts';
+import type { Known } from '../api/client.ts';
 
 /** Every save the two pages make, by what the person was doing. */
 export type SaveAction =

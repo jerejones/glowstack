@@ -28,7 +28,7 @@ import { Ribbon } from '../kit/Ribbon.tsx';
 import { ROW_WORDS } from './rowWords.ts';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { restColors } from '../api/thumbs.ts';
-import type { HouseLook, LifetimeSet, Site, TryOn } from '../api/types.gen.ts';
+import type { HouseLook, LifetimeSet, Site, TryOn } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { outcomeText, useEdits } from '../app/edits.ts';
 import { raise, useLock } from '../app/lock.ts';
@@ -54,7 +54,6 @@ import { speedWords } from '../kit/units.ts';
 import type { Reading } from '../kit/seeThrough.ts';
 import { clock, WORDS as ROOT } from '../words.ts';
 import { cardForm } from '../app/tonight.ts';
-import { Conflict } from '../app/Conflict.tsx';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
 import { enterHint, escapeHint, putOnReady, type Context } from '../app/keys.ts';
@@ -699,12 +698,6 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
         )}
         {body ?? (
           <>
-            {/* Someone else changed it after this screen did: Keep theirs or Put mine back (D3c). */}
-            {onHouse && (
-              <div className={styles.amber}>
-                <Conflict />
-              </div>
-            )}
             {/* A look on the house that shows nothing: Tonight's amber line, and the light path a press away (E9, D3b). */}
             {amber && onHouse && (
               <div className={styles.amber} data-amber>

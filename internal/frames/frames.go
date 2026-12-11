@@ -7,7 +7,7 @@
 // pixel ranges a viewer subscribes to, and the bookkeeping that hands the
 // newest frame to each viewer at its own rate.
 //
-// The web UI's socket (internal/uiapi) sends these. A frame is one binary
+// The web UI's socket (internal/httpapi) sends these. A frame is one binary
 // websocket message, little-endian:
 //
 //	0   u8   version (1)

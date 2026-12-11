@@ -19,7 +19,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { act } from '../api/client.ts';
-import { useMine } from '../api/mine.ts';
+import { useMine } from '../api/client.ts';
 import { linkMeets } from './seedRule.ts';
 import { choiceOf } from './placeAddress.ts';
 import { useLights } from './LightsGate.tsx';

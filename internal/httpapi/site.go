@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,22 +63,61 @@ type Site struct {
 	Travels         []Travel    `json:"travels"`
 	// DefaultTravel is the travel a layer uses unless it says otherwise.
 	DefaultTravel string `json:"default_travel"`
+	// Practice: calibration saves nothing (--output=none).
+	Practice bool `json:"practice"`
+	// Camera is the site's home view, if it sets one.
+	Camera     *Camera `json:"camera,omitempty"`
+	AutoRotate bool    `json:"auto_rotate"`
+	// Groups are the places made here of other places; Also, other
+	// names places are found by; Order, the order given here.
+	Groups []LibZone           `json:"groups"`
+	Also   map[string][]string `json:"also"`
+	Order  config.PlaceOrder   `json:"order"`
+}
+
+// Camera is a view of the house: where from, looking at or along.
+type Camera struct {
+	From      []float64 `json:"from,omitempty"`
+	To        []float64 `json:"to,omitempty"`
+	Direction []float64 `json:"direction,omitempty"`
+	FOV       float64   `json:"fov"`
 }
 
 // SceneInfo is the scene model's version, its ETag without quotes.
 type SceneInfo struct {
-	Version string `json:"version"`
+	Version string       `json:"version"`
+	Layers  []SceneLayer `json:"layers"`
+}
+
+// SceneLayer is one of the scene model's drawing layers, with the site's
+// style for it.
+type SceneLayer struct {
+	Name    string   `json:"name"`
+	Kind    string   `json:"kind"`
+	Color   string   `json:"color,omitempty"`
+	Opacity *float64 `json:"opacity,omitempty"`
+	Visible *bool    `json:"visible,omitempty"`
 }
 
 // SiteCtl is a controller.
 type SiteCtl struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Host    string `json:"host"`
-	Lights  int    `json:"lights"`
-	Outputs int    `json:"outputs"`
+	ID      string       `json:"id"`
+	Name    string       `json:"name"`
+	Host    string       `json:"host"`
+	Lights  int          `json:"lights"`
+	Outputs []SiteOutput `json:"outputs"`
 	// Base is the controller's first light in the geometry.
 	Base int32 `json:"base"`
+	// At is where the scene model puts the controller, if it does.
+	At *[3]float64 `json:"at,omitempty"`
+}
+
+// SiteOutput is one of a controller's outputs: its number (from 1) and
+// its lights, controller indices Start to Start+Count-1.
+type SiteOutput struct {
+	Output int `json:"output"`
+	Start  int `json:"start"`
+	Count  int `json:"count"`
 }
 
 // SiteStrip is a strip, its lights in run order on one or more spans.
@@ -87,9 +127,20 @@ type SiteStrip struct {
 	Controller string  `json:"controller"`
 	Lights     int     `json:"lights"`
 	Length     float64 `json:"length_m"`
-	Spans      []Span  `json:"spans"`
+	// Pitch is the meters between its lights.
+	Pitch float64 `json:"pitch"`
+	Spans []Span  `json:"spans"`
 	// Corners are the strip's corners in run order.
 	Corners []string `json:"corners"`
+	// Condition is the strip's recorded condition: working, repair,
+	// replace or not_wired. Dead counts its dead lights; Drawn is whether
+	// its lights are placed; Reversed whether it counts down.
+	Condition string `json:"condition"`
+	Dead      int    `json:"dead"`
+	Drawn     bool   `json:"drawn"`
+	Reversed  bool   `json:"reversed,omitempty"`
+	// Renamed is whether its name was given here, over the config's.
+	Renamed bool `json:"renamed,omitempty"`
 }
 
 // Span is consecutive lights of a strip on one controller: controller
@@ -113,6 +164,10 @@ type SiteZone struct {
 	Dimmer   bool        `json:"dimmer"`
 	Device   *ZoneDevice `json:"device,omitempty"`
 	Travel   string      `json:"travel,omitempty"`
+	// Renamed is whether its name was given here, over the config's.
+	Renamed bool `json:"renamed,omitempty"`
+	// Spans are the zone's lights as inclusive geometry index ranges.
+	Spans [][2]int32 `json:"spans"`
 }
 
 // ZonePart is a strip (or a part of one, from/to a corner or index) or
@@ -202,7 +257,12 @@ func (api *API) siteData() *siteData {
 			d.scene = newBlob(b)
 		}
 		if d.sceneErr == nil {
-			st.Scene = &SceneInfo{Version: strings.Trim(d.scene.tag, `"`)}
+			st.Scene = &SceneInfo{Version: strings.Trim(d.scene.tag, `"`), Layers: []SceneLayer{}}
+			styles := v.Config.Settings.Map.Layers
+			for _, ly := range v.Layout.Scene.Layers {
+				sl := styles[ly.Name]
+				st.Scene.Layers = append(st.Scene.Layers, SceneLayer{Name: ly.Name, Kind: ly.Kind, Color: sl.Color, Opacity: sl.Opacity, Visible: sl.Visible})
+			}
 		}
 	}
 	b, err := json.Marshal(st)
@@ -219,25 +279,52 @@ func (api *API) buildSite(v app.Snapshot) *Site {
 	cfg := v.Config
 	st := &Site{Gen: v.Gen, Lights: len(l.Pixels), Controllers: []SiteCtl{}, Strips: []SiteStrip{}, Zones: []SiteZone{},
 		Corners: []Corner{}, Effects: []Effect{}, Common: toParams(render.CommonParams), Palettes: palettes(v),
-		Travels: travels(v), DefaultTravel: v.Mappings.Default}
+		Travels: travels(v), DefaultTravel: v.Mappings.Default, Practice: api.opts.Practice,
+		AutoRotate: cfg.Settings.Map.AutoRotate, Also: cfg.Places.Also, Order: cfg.Places.Order}
+	st.Groups = groupsOf(cfg.Places)
+	if mv := cfg.Settings.Map.View; mv != nil {
+		st.Camera = &Camera{From: mv.From, To: mv.To, Direction: mv.Direction, FOV: mv.FOV}
+	}
 	for _, c := range l.Controllers {
-		st.Controllers = append(st.Controllers, SiteCtl{ID: c.ID, Name: app.RunName(c.ID), Host: c.Config.Host,
-			Lights: c.Pixels, Outputs: len(c.Config.Outputs), Base: c.Base})
+		ctl := SiteCtl{ID: c.ID, Name: app.RunName(c.ID), Host: c.Config.Host,
+			Lights: c.Pixels, Outputs: []SiteOutput{}, Base: c.Base}
+		for k, o := range c.Config.Outputs {
+			ctl.Outputs = append(ctl.Outputs, SiteOutput{Output: k + 1, Start: o.Start, Count: o.Count})
+		}
+		if l.Scene != nil {
+			if sc := l.Scene.Controllers[c.ID]; sc != nil {
+				ctl.At = &[3]float64{sc.Point.X, sc.Point.Y, sc.Point.Z}
+			}
+		}
+		st.Controllers = append(st.Controllers, ctl)
 	}
 	for i := range l.Strips {
 		s := &l.Strips[i]
 		name := app.RunName(s.ID)
-		if n := cfg.Places.Names[layout.AreaRunPrefix+s.ID]; n != "" {
+		n := cfg.Places.Names[layout.AreaRunPrefix+s.ID]
+		if n != "" {
 			name = n
 		}
-		out := SiteStrip{ID: s.ID, Name: name, Controller: l.Controllers[s.Controller].ID,
-			Lights: s.Count, Length: round(s.Length, 3), Spans: []Span{}, Corners: []string{}}
+		out := SiteStrip{ID: s.ID, Name: name, Renamed: n != "", Controller: l.Controllers[s.Controller].ID,
+			Lights: s.Count, Length: round(s.Length, 3), Pitch: s.Pitch, Spans: []Span{}, Corners: []string{}}
 		for _, sp := range s.Stretches {
 			c := l.Controllers[sp.Controller]
 			out.Spans = append(out.Spans, Span{Controller: c.ID, First: sp.First, Last: sp.Last, K: sp.K, Light: c.Base + int32(sp.First)})
 		}
 		for _, n := range s.Path {
 			out.Corners = append(out.Corners, l.Corners[n].ID)
+		}
+		out.Condition, out.Reversed = "working", s.Step < 0
+		for _, p := range s.Pixels {
+			if l.Pixels[p].Dead {
+				out.Dead++
+			}
+		}
+		out.Drawn = len(s.Pixels) > 0 && l.Pixels[s.Pixels[0]].Placed
+		if s.Shape != nil && l.Scene != nil {
+			if sr := l.Scene.Runs[s.Shape.ID]; sr != nil {
+				out.Condition = condition(sr.Status)
+			}
 		}
 		st.Strips = append(st.Strips, out)
 	}
@@ -248,8 +335,10 @@ func (api *API) buildSite(v app.Snapshot) *Site {
 		if area == "" {
 			area = z.ID
 		}
+		out.Spans = [][2]int32{}
 		if a, ok := l.Area(area); ok {
 			out.Lights = len(a.Pixels)
+			out.Spans = spansOf(a.Pixels)
 		}
 		if z.Device.Name != "" {
 			out.Name = z.Device.Name
@@ -260,7 +349,7 @@ func (api *API) buildSite(v app.Snapshot) *Site {
 			out.Device = d
 		}
 		if n := cfg.Places.Names[z.ID]; n != "" {
-			out.Name = n
+			out.Name, out.Renamed = n, true
 		}
 		st.Zones = append(st.Zones, out)
 	}
@@ -277,6 +366,32 @@ func (api *API) buildSite(v app.Snapshot) *Site {
 		}
 	}
 	return st
+}
+
+// condition is a strip's condition from the scene model's status.
+func condition(status string) string {
+	switch status {
+	case "", "working":
+		return "working"
+	case "repair", "replace":
+		return status
+	}
+	return "not_wired"
+}
+
+// spansOf is lights as sorted inclusive ranges.
+func spansOf(lights []int32) [][2]int32 {
+	ps := slices.Clone(lights)
+	slices.Sort(ps)
+	out := [][2]int32{}
+	for _, p := range ps {
+		if n := len(out); n > 0 && p <= out[n-1][1]+1 {
+			out[n-1][1] = max(out[n-1][1], p)
+			continue
+		}
+		out = append(out, [2]int32{p, p})
+	}
+	return out
 }
 
 func zoneParts(z *config.Zone) []ZonePart {
@@ -344,6 +459,8 @@ func travels(v app.Snapshot) []Travel {
 		}
 		list = append(list, out)
 	}
+	order := v.Config.Travels.Order
+	slices.SortStableFunc(list, func(a, b Travel) int { return config.Rank(order, a.ID) - config.Rank(order, b.ID) })
 	return list
 }
 

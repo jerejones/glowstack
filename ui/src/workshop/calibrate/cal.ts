@@ -21,8 +21,8 @@
 
 import { upperFirst } from '../../kit/labels.ts';
 import { MARKS, type MarkIcon } from '../../kit/marks.ts';
-import type { Outcome } from '../../api/commands.ts';
-import type { CalibrationTopic, CornerInfo, Cursor, Expect, GapProgress, ScreenOn, Site, State, StripProgress, Target, WalkStep } from '../../api/types.gen.ts';
+import type { Outcome } from '../../api/http.ts';
+import type { CalibrationTopic, CornerInfo, Cursor, Expect, GapProgress, Site, State, StripProgress, Target, WalkStep } from '../../api/model.ts';
 
 export type Session = State;
 
@@ -999,16 +999,3 @@ export function outsMore(s: Session): string[] {
     .map((p) => `${plural(p.out_more ?? 0, 'more light', 'more lights')} on ${p.name} ${p.out_more === 1 ? 'is' : 'are'} recorded as out. Take one above back and the next is listed.`);
 }
 
-/**
- * othersOn is the desk's chip (W8: "who else is on it, and is there only when another screen is"): the other screens
- * whose press changed this session in the last ten minutes, or null for none. A screen is one by its public id (me is
- * this screen's, SessionReply.screen), never by its name, which is for display only and may be shared or changed
- * (review 5, S2). It says what it means: who pressed, not who is looking, which nothing a screen does by looking tells
- * the server (the watch hold is gone, review 1's ruling).
- */
-export function othersOn(screens: readonly ScreenOn[] | null | undefined, me: string): string | null {
-  const others = (screens ?? []).filter((x) => x.screen !== me).map((x) => x.label || 'A screen');
-  if (others.length === 0) return null;
-  const names = others.length <= 2 ? others.join(' and ') : `${others.slice(0, 2).join(', ')} and ${others.length - 2} more`;
-  return `Also pressed in the last 10 minutes: ${names}`;
-}

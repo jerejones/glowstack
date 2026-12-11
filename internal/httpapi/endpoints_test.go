@@ -7,8 +7,11 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -139,6 +142,152 @@ func TestOverlays(t *testing.T) {
 	f.must(http.StatusNotFound, "GET", "/api/v1/overlays/nope", nil)
 }
 
+func TestTravelOverlaySavedAndDraft(t *testing.T) {
+	f := newFixture(t, nil)
+	lights := len(f.app.Current().Layout.Pixels)
+	us := func(out map[string]any) []any {
+		t.Helper()
+		u, _ := out["data"].(map[string]any)["u"].([]any)
+		if len(u) != lights {
+			t.Fatalf("u has %d values for %d lights: %v", len(u), lights, out)
+		}
+		return u
+	}
+	id := f.app.Current().Mappings.Default
+	l := f.app.Current().Layout
+	porchIdx := -1
+	for i, s := range l.Strips {
+		if s.ID == "porch" {
+			porchIdx = i
+		}
+	}
+	if porchIdx < 0 {
+		t.Fatal("fixture missing porch strip")
+	}
+	if out := f.must(http.StatusOK, "GET", "/api/v1/overlays/travel?travel="+id, nil); out["data"].(map[string]any)["travel"] != id {
+		t.Errorf("?travel=%s answered %v", id, out["data"])
+	} else {
+		uFlow := us(out)
+		data := out["data"].(map[string]any)
+		ps, _ := data["pieces"].([]any)
+		if len(ps) == 0 {
+			t.Errorf("?travel=%s returned no pieces", id)
+		}
+		// porch is unreached by front-sweep (even with unreached: local), so it must
+		// have no pieces and null u values.
+		for _, raw := range ps {
+			if int(raw.(map[string]any)["strip"].(float64)) == porchIdx {
+				t.Errorf("?travel=%s emitted a piece for unreached strip porch", id)
+			}
+		}
+		for _, p := range l.Strips[porchIdx].Pixels {
+			if uFlow[p] != nil {
+				t.Fatalf("?travel=%s kept non-null u=%v on unreached strip porch pixel %d", id, uFlow[p], p)
+			}
+		}
+		if gs, _ := data["gaps"].([]any); len(gs) == 0 {
+			t.Errorf("?travel=%s returned no gaps (expected gate gap)", id)
+		}
+		if js, _ := data["joins"].([]any); len(js) == 0 {
+			t.Errorf("?travel=%s returned no joins", id)
+		}
+	}
+	// An angular travel whose lap seam cuts across the middle of porch must split
+	// cleanly into two forward pieces, never emitting a backward piece across the seam.
+	porch := l.Strips[porchIdx]
+	p0, pMid, pEnd := l.Pixels[porch.Pixels[0]], l.Pixels[porch.Pixels[len(porch.Pixels)/2]], l.Pixels[porch.Pixels[len(porch.Pixels)-1]]
+	vx, vy := float64(pEnd.X-p0.X), float64(pEnd.Y-p0.Y)
+	// Place center 1 m to the left of pMid along p0→pEnd so bearing increases along p0→pEnd,
+	// and aim angle at pMid so the 10 m → 0 m lap boundary crosses right through pMid.
+	cx, cy := float64(pMid.X)-vy, float64(pMid.Y)+vx
+	angDeg := math.Atan2(float64(pMid.Y)-cy, float64(pMid.X)-cx) * 180 / math.Pi
+	angDef := fmt.Sprintf(`{"kind":"angular","center":[%.4f,%.4f,0],"angle":"%.4f deg","lap":"10 m"}`, cx, cy, angDeg)
+	angOut := f.must(http.StatusOK, "GET", "/api/v1/overlays/travel?def="+url.QueryEscape(angDef), nil)
+	us(angOut)
+	// It says where its nearest and farthest lit lights are, and draws its lap's seam from the center.
+	angData := angOut["data"].(map[string]any)
+	if ll, _ := angData["lap_line"].([]any); len(ll) != 2 || angData["near"] == nil || angData["far"] == nil {
+		t.Errorf("angular travel lap_line=%v near=%v far=%v", angData["lap_line"], angData["near"], angData["far"])
+	}
+	var porchPieces []map[string]any
+	for _, raw := range angOut["data"].(map[string]any)["pieces"].([]any) {
+		pm := raw.(map[string]any)
+		if int(pm["strip"].(float64)) == porchIdx {
+			porchPieces = append(porchPieces, pm)
+		}
+	}
+	if len(porchPieces) != 2 {
+		t.Fatalf("angular seam across porch produced %d pieces (want 2): %v", len(porchPieces), porchPieces)
+	}
+	for i, pm := range porchPieces {
+		from := pm["from"].(map[string]any)
+		to := pm["to"].(map[string]any)
+		dx := to["x"].(float64) - from["x"].(float64)
+		dy := to["y"].(float64) - from["y"].(float64)
+		if dx*vx+dy*vy <= 0 {
+			t.Errorf("angular porch piece %d points backward across lap seam: from=%v to=%v", i, from, to)
+		}
+	}
+	// A definition not saved is solved on the layout in use: across the property, 0 at the origin.
+	def := url.QueryEscape(`{"kind":"axis","angle":0}`)
+	draftOut := f.must(http.StatusOK, "GET", "/api/v1/overlays/travel?def="+def, nil)
+	u := us(draftOut)
+	if u[0] == nil {
+		t.Errorf("the draft reaches no light: %v", u[:3])
+	}
+	if ps, _ := draftOut["data"].(map[string]any)["pieces"].([]any); len(ps) == 0 {
+		t.Errorf("draft travel returned no pieces")
+	}
+	f.must(http.StatusBadRequest, "GET", "/api/v1/overlays/travel?def=nope", nil)
+	f.must(http.StatusBadRequest, "GET", "/api/v1/overlays/travel?def="+url.QueryEscape(`{"kind":"axis","bogus":1}`), nil)
+	f.must(http.StatusNotFound, "GET", "/api/v1/overlays/travel?travel=no-such", nil)
+}
+
+func TestScheduleNightAndCheck(t *testing.T) {
+	f := newFixture(t, nil) // its clock reads Thursday 2026-01-01 18:00 UTC
+	put := func(path string, body any) {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		rec := httptest.NewRecorder()
+		f.h.ServeHTTP(rec, httptest.NewRequest("PUT", path, bytes.NewReader(b)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PUT %s: %d: %s", path, rec.Code, rec.Body)
+		}
+	}
+	put("/api/v1/location", map[string]any{"latitude": 30, "longitude": -81, "time_zone": "UTC"})
+	draft := map[string]any{"look": "slow-crawl", "place": "porch",
+		"start": map[string]any{"at": "20:00"}, "end": map[string]any{"for": "1 h"}, "days": []string{"fri"}}
+	put("/api/v1/schedule/fri", map[string]any{"look": "slow-crawl", "place": "porch",
+		"start": map[string]any{"at": "20:00"}, "end": map[string]any{"for": "1 h"}, "days": []string{"fri"}, "on": true})
+	runs := func(date string) []any {
+		t.Helper()
+		out := f.must(http.StatusOK, "GET", "/api/v1/schedule/night?date="+date, nil)
+		if out["date"] != date || out["sunset"] == nil {
+			t.Errorf("night of %s: %v", date, out)
+		}
+		r, _ := out["runs"].([]any)
+		return r
+	}
+	if r := runs("2026-01-02"); len(r) != 1 || r[0].(map[string]any)["start"] != "2026-01-02T20:00:00Z" {
+		t.Errorf("Friday's night: %v", r)
+	}
+	if r := runs("2026-01-03"); len(r) != 0 {
+		t.Errorf("Saturday's night has runs: %v", r)
+	}
+	f.must(http.StatusBadRequest, "GET", "/api/v1/schedule/night?date=soon", nil)
+
+	// The check: when a draft first runs, without saving it; or what is wrong with it.
+	out := f.must(http.StatusOK, "POST", "/api/v1/schedule/check", map[string]any{"draft": draft})
+	if first, _ := out["first"].(map[string]any); first == nil || first["start"] != "2026-01-02T20:00:00Z" || out["problems"] != nil {
+		t.Errorf("check of a good draft: %v", out)
+	}
+	draft["days"] = []string{}
+	out = f.must(http.StatusOK, "POST", "/api/v1/schedule/check", map[string]any{"draft": draft})
+	if p, _ := out["problems"].([]any); len(p) != 1 || out["first"] != nil {
+		t.Errorf("check of a draft with no days: %v", out)
+	}
+}
+
 func TestWhyAndLights(t *testing.T) {
 	f := newFixture(t, nil)
 	id := f.push("porch", "#ff0000", nil)
@@ -251,5 +400,72 @@ func TestDimmersLastLit(t *testing.T) {
 	f.must(http.StatusOK, "PUT", "/api/v1/dimmers", map[string]any{"zones": map[string]any{"porch": 0}})
 	if l := lit(); l["porch"] != 0.4 {
 		t.Errorf("last_lit after dimming to 0: %v", l)
+	}
+}
+
+// The Workshop's settings kept beside a library: a place's other names,
+// the order of each kind of place and of travels, and where the house is.
+func TestPlaceSettings(t *testing.T) {
+	f := newFixture(t, nil)
+	put := func(path string, body any, want int) {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		rec := httptest.NewRecorder()
+		f.h.ServeHTTP(rec, httptest.NewRequest("PUT", path, bytes.NewReader(b)))
+		if rec.Code != want {
+			t.Fatalf("PUT %s: %d, want %d: %s", path, rec.Code, want, rec.Body)
+		}
+	}
+	var site Site
+	read := func() {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		f.h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/site", nil))
+		site = Site{}
+		if err := json.Unmarshal(rec.Body.Bytes(), &site); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("/api/v1/zones/back", map[string]any{"name": "Back", "zones": []string{"shed", "yard"}}, http.StatusOK)
+	put("/api/v1/zones/side", map[string]any{"name": "Side", "zones": []string{"porch"}}, http.StatusOK)
+
+	put("/api/v1/places/back/also", []string{"Rear"}, http.StatusOK)
+	put("/api/v1/places/nowhere/also", []string{"Rear"}, http.StatusNotFound)
+	put("/api/v1/places/back/also", []string{" "}, http.StatusBadRequest)
+	put("/api/v1/order/groups", []string{"side", "back"}, http.StatusOK)
+	put("/api/v1/order/sideways", []string{"back"}, http.StatusNotFound)
+	read()
+	if got := site.Also["back"]; len(got) != 1 || got[0] != "Rear" {
+		t.Errorf("also: %v", site.Also)
+	}
+	if got := site.Order.Groups; len(got) != 2 || got[0] != "side" {
+		t.Errorf("order: %v", site.Order)
+	}
+	put("/api/v1/places/back/also", []string{}, http.StatusOK)
+	if read(); len(site.Also["back"]) != 0 {
+		t.Errorf("also after clearing: %v", site.Also)
+	}
+
+	// Travels are listed in the order kept.
+	put("/api/v1/travels/a", map[string]any{"kind": "index", "name": "A"}, http.StatusOK)
+	put("/api/v1/travels/b", map[string]any{"kind": "index", "name": "B"}, http.StatusOK)
+	put("/api/v1/order/travels", []string{"b", "a"}, http.StatusOK)
+	rec := httptest.NewRecorder()
+	f.h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/travels", nil))
+	if out := rec.Body.String(); strings.Index(out, `"id": "b"`) > strings.Index(out, `"id": "a"`) {
+		t.Errorf("travels not in the order kept: %s", out)
+	}
+
+	// Where the house is: checked, kept, read back by the schedule topic, and taken away.
+	put("/api/v1/location", map[string]any{"latitude": 100, "longitude": 0}, http.StatusBadRequest)
+	put("/api/v1/location", map[string]any{"latitude": 10, "longitude": 20}, http.StatusOK)
+	api := &API{app: f.app}
+	st, err := api.scheduleState()
+	if err != nil || st.Location == nil || st.Location.Latitude != 10 || st.LocationFrom != "here" {
+		t.Fatalf("schedule after a location: %+v %v", st.Location, err)
+	}
+	put("/api/v1/location", nil, http.StatusOK)
+	if st, _ = api.scheduleState(); st.LocationFrom == "here" {
+		t.Errorf("location still kept after clearing: %+v", st.Location)
 	}
 }

@@ -5,7 +5,7 @@
 // A palette's colors and its name as a person reads it (PaletteList's rows,
 // a palette setting's row). Pure, so node --test runs it.
 
-import type { Palette } from '../api/types.gen.ts';
+import type { Palette } from '../api/model.ts';
 import { parseLed, WARM, type RGB } from './ledColor.ts';
 
 /** paletteColors gives a palette's colors left to right, for its strip. */

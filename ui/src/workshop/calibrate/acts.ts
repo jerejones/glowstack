@@ -19,8 +19,8 @@
 // is in the report and docs/architecture.md (WP17).
 
 import { act } from '../../api/client.ts';
-import type { Sent } from '../../api/commands.ts';
-import type { Target } from '../../api/types.gen.ts';
+import type { Sent } from '../../api/http.ts';
+import type { Target } from '../../api/model.ts';
 import { useSubjectOf } from '../../kit/subject.ts';
 
 /** From: where a point was opened from, so the session returns there afterwards; strip, along a strip from progress by strip (FX3b, WS5). */
@@ -94,8 +94,6 @@ export function useSessionActs() {
     stop: (): Sent => act('cal.stop', {}),
     /** "Keep going" in the last minute. */
     keep: (): Sent => act('cal.keep', {}),
-    /** Undo of the session's last step, whoever made it: names the step shown (decision 19). */
-    undo: (step: number): Sent => act('cal.undo', { expect: { step } }),
     /** Wall photo mode on a scope, or its scope changed (each lights blocks; Off puts the strips back). */
     photo: (scope: 'strip' | 'zone' | 'everything', run: string, zone: string): Sent => act('cal.photo', { scope, run, zone, expect: { lighting: true } }),
     /** "Turn the blocks off". */

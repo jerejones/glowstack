@@ -2,24 +2,17 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Canonical reactive server-clock hook: returns the server's estimated time
-// of day (api/serverClock.ts), refreshing every `ms` milliseconds while `on`
-// is true and immediately whenever a WebSocket pong moves the clock offset.
+// The time of day, refreshed every `ms` milliseconds while `on` is true.
 
 import { useEffect, useState } from 'react';
-import { onServerClock, serverNow } from '../api/serverClock.ts';
 
 export function useNow(ms = 15_000, on = true): number {
-  const [now, setNow] = useState(() => serverNow());
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!on) return;
-    setNow(serverNow());
-    const t = setInterval(() => setNow(serverNow()), ms);
-    const off = onServerClock(() => setNow(serverNow()));
-    return () => {
-      clearInterval(t);
-      off();
-    };
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
   }, [ms, on]);
   return now;
 }

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { barTopAtFirst, cardForm, fitStage, heldRoom, houseDark, pictureSays, spansMeet, favoritesRow, fold, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
-import type { LibraryLook } from '../api/types.gen.ts';
+import type { LibraryLook } from '../api/model.ts';
 
 test('up to three looks are full cards; beyond that the newest two, and the rest fold', () => {
   for (const n of [0, 1, 2, 3]) assert.deepEqual(fold(Array.from({ length: n }, (_, i) => i)), { full: Array.from({ length: n }, (_, i) => i), folded: [] });

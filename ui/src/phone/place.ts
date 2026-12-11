@@ -16,7 +16,7 @@
 // are not rebuilt here. Tapping the house again on the same strip widens
 // one rung; tapping another strip chooses that strip.
 
-import type { HouseLook, Site, Strip } from '../api/types.gen.ts';
+import type { HouseLook, Site, Strip } from '../api/model.ts';
 import { count } from '../words.ts';
 
 type Span = readonly [number, number];

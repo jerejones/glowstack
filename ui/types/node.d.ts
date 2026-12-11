@@ -11,6 +11,8 @@ declare module 'node:test' {
   type Fn = () => void | Promise<void>;
   export function test(name: string, fn: Fn): Promise<void>;
   export default test;
+  export function beforeEach(fn: Fn): void;
+  export function afterEach(fn: Fn): void;
   /** Node's fake timers: setInterval and Date under the test's hand. */
   export const mock: {
     timers: {

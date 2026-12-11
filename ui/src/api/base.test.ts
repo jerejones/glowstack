@@ -7,32 +7,32 @@ import assert from 'node:assert/strict';
 import { apiBase, apiURL, DEFAULT_API } from './base.ts';
 
 test('the API sits beside the mount', () => {
-  assert.equal(apiBase(DEFAULT_API, 'http://h/'), 'http://h/api/ui/v1/');
+  assert.equal(apiBase(DEFAULT_API, 'http://h/'), 'http://h/api/v1/');
 });
 
 test('a deep path resolves through <base>, which points back at the mount', () => {
-  // uiapi writes <base href="../../"> for /look/12/more.
+  // httpapi writes <base href="../../"> for /look/12/more.
   const base = new URL('../../', 'http://h/look/12/more').href;
-  assert.equal(apiBase(DEFAULT_API, base), 'http://h/api/ui/v1/');
+  assert.equal(apiBase(DEFAULT_API, base), 'http://h/api/v1/');
 });
 
 test('a proxy prefix is kept', () => {
   const base = new URL('../../', 'http://h/prefix/look/12/more').href;
-  assert.equal(apiBase(DEFAULT_API, base), 'http://h/prefix/api/ui/v1/');
+  assert.equal(apiBase(DEFAULT_API, base), 'http://h/prefix/api/v1/');
 });
 
 test('a missing meta tag falls back to the default', () => {
-  assert.equal(apiBase(null, 'http://h/'), 'http://h/api/ui/v1/');
-  assert.equal(apiBase('', 'http://h/'), 'http://h/api/ui/v1/');
+  assert.equal(apiBase(null, 'http://h/'), 'http://h/api/v1/');
+  assert.equal(apiBase('', 'http://h/'), 'http://h/api/v1/');
 });
 
 test('the root always ends in a slash and drops a query', () => {
-  assert.equal(apiBase('api/ui/v1?x=1', 'http://h/'), 'http://h/api/ui/v1/');
+  assert.equal(apiBase('api/v1?x=1', 'http://h/'), 'http://h/api/v1/');
 });
 
 test('paths join under the root, never at the host', () => {
-  const root = 'http://h/prefix/api/ui/v1/';
-  assert.equal(apiURL(root, 'server'), 'http://h/prefix/api/ui/v1/server');
-  assert.equal(apiURL(root, '/server'), 'http://h/prefix/api/ui/v1/server');
-  assert.equal(apiURL(root, 'looks/3/thumb.png'), 'http://h/prefix/api/ui/v1/looks/3/thumb.png');
+  const root = 'http://h/prefix/api/v1/';
+  assert.equal(apiURL(root, 'server'), 'http://h/prefix/api/v1/server');
+  assert.equal(apiURL(root, '/server'), 'http://h/prefix/api/v1/server');
+  assert.equal(apiURL(root, 'looks/3/thumb.png'), 'http://h/prefix/api/v1/looks/3/thumb.png');
 });

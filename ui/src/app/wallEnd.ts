@@ -14,7 +14,7 @@
 // (api/serverClock.ts) in the site's zone, so "tomorrow" becomes "today" at
 // the house's midnight without a new message. Pure, so node --test runs it.
 
-import type { WallEnd } from '../api/types.gen.ts';
+import type { WallEnd } from '../api/model.ts';
 
 /** siteDate is the site's date ("2026-11-14") at the moment ms, in zone (an IANA name). */
 export function siteDate(ms: number, zone: string): string {

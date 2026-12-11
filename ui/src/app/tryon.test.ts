@@ -112,12 +112,11 @@ test('the time sheet: its sentence and the chosen row, or the try-on lost, or no
   const a = { item: 'a', lifetime: null };
   const b = { item: 'b', lifetime: { for: '10m' } };
   const c = { item: 'c', lifetime: { until: '2026-11-11T22:30:00Z' } };
-  assert.deepEqual(timeSheet([a, b, c], 'b', null), { kind: 'look', look: b, chosen: '10m' });
-  assert.deepEqual(timeSheet([a, b, c], undefined, null), { kind: 'look', look: a, chosen: 'off' });
-  assert.deepEqual(timeSheet([a, b, c], 'c', null), { kind: 'look', look: c, chosen: 'at' });
-  assert.deepEqual(timeSheet([a], 'gone', null), { kind: 'gone' }, 'an item no longer there is gone, never another (decision 31, addendum item 2)');
-  assert.deepEqual(timeSheet([], undefined, 'Signal amber'), { kind: 'lost', name: 'Signal amber' });
-  assert.deepEqual(timeSheet(null, 'a', null), { kind: 'none' });
+  assert.deepEqual(timeSheet([a, b, c], 'b'), { kind: 'look', look: b, chosen: '10m' });
+  assert.deepEqual(timeSheet([a, b, c], undefined), { kind: 'look', look: a, chosen: 'off' });
+  assert.deepEqual(timeSheet([a, b, c], 'c'), { kind: 'look', look: c, chosen: 'at' });
+  assert.deepEqual(timeSheet([a], 'gone'), { kind: 'gone' }, 'an item no longer there is gone, never another (decision 31, addendum item 2)');
+  assert.deepEqual(timeSheet(null, 'a'), { kind: 'none' });
 });
 
 test('conditionShort counts the strips that cannot light, by their one condition or as several (FX2b-room)', () => {

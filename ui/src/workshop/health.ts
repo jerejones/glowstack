@@ -22,7 +22,7 @@
 // "Expected to be off" (controller.mark_off), is a note for Glowstack: it
 // switches nothing and sends nothing to a controller.
 
-import type { ControllerHealth as WireController, Health as WireHealth, MinuteFrames, Need, Site } from '../api/types.gen.ts';
+import type { ControllerHealth as WireController, Health as WireHealth, MinuteFrames, Need, Site } from '../api/model.ts';
 
 /** Solid is a wire type with every list present: the wire may send null for an empty one. */
 export type Solid<T> = [T] extends [readonly (infer U)[] | null] ? Solid<U>[] : T extends object ? { [K in keyof T]: Solid<T[K]> } : T;

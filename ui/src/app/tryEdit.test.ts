@@ -11,9 +11,9 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Outcome, Pressed } from '../api/commands.ts';
-import { createSender, type Values } from '../api/sender.ts';
-import type { TryOnLook } from '../api/types.gen.ts';
+import type { Outcome, Pressed } from '../api/http.ts';
+import { createSender, type Values } from '../api/drag.ts';
+import type { TryOnLook } from '../api/model.ts';
 import { changing, guarded, keyOf } from './tryEdit.ts';
 
 function clock() {
@@ -55,7 +55,7 @@ function panel(o: { locked?: string | null } = {}) {
       return { id: String(fired.length), outcome: new Promise<Outcome>((ok) => answers.push(ok)) };
     },
   });
-  const s = guarded(createSender(press, c.pace), {
+  const s = guarded(createSender(press), {
     locked: () => state.locked,
     refused: (key, why) => (lines[key] = why),
     sending: () => void sending++,

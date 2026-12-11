@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { flowTo, placeLine, placeStrips, whyHeading } from './why.ts';
-import type { Why } from '../api/types.gen.ts';
+import type { Why } from '../api/model.ts';
 
 const why = (over: Partial<Why>): Why =>
   ({ gen: 1, version: '1.2.3', kind: 'place', id: 'porch', name: 'Porch', shows: 'all', says: 'It isn\'t dark: all of its lights are lit.', looks: [], lights: 10, lit: 10, unknown: 0, first: -1, steps: [], dark_strips: [], unknown_strips: [], ...over }) as Why;

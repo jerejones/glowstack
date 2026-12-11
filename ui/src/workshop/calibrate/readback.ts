@@ -13,7 +13,7 @@
 // controls that would act on the session as it was are shown as waiting.
 
 import { useSyncExternalStore } from 'react';
-import { apiURL, pageAPIBase } from '../../api/base.ts';
+import { getJSON } from '../../api/http.ts';
 import { store } from '../../api/store.ts';
 import type { Session } from './cal.ts';
 
@@ -81,7 +81,7 @@ export function shown(t: Session | null, b: { s: Session; epoch: number } | null
 }
 
 /**
- * readSession reads the session as the server holds it now (the old API's GET /api/v1/calibration), bounded by
+ * readSession reads the session as the server holds it now (GET /api/v1/calibration), bounded by
  * READ_MS and aborted with signal: null when it cannot (no answer in time, the link, an answer that is not one).
  */
 export async function readSession(signal?: AbortSignal): Promise<Session | null> {
@@ -90,8 +90,7 @@ export async function readSession(signal?: AbortSignal): Promise<Session | null>
   signal?.addEventListener('abort', stop);
   const timer = setTimeout(stop, READ_MS);
   try {
-    const res = await fetch(apiURL(pageAPIBase(document), '../../v1/calibration'), { cache: 'no-store', signal: abort.signal });
-    return res.ok ? ((await res.json()) as Session) : null;
+    return await getJSON<Session>('calibration', abort.signal);
   } catch {
     return null;
   } finally {

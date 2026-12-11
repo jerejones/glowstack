@@ -763,7 +763,7 @@ const MaxMain = 3
 
 // describe checks a look's or a show's describe. Whether its main
 // settings are the pattern's is checked where the patterns are known
-// (internal/uiapi), which leaves out a name that is not.
+// (internal/httpapi), which leaves out a name that is not.
 func (v *validator) describe(pos Pos, what string, d *Describe) {
 	if d == nil {
 		return

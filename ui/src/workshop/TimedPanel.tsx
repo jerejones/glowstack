@@ -19,8 +19,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
-import type { Sent } from '../api/commands.ts';
-import type { HouseLook, LibraryLook, ScheduleCheckReply, ScheduleNight, ScheduleTopic, Site, SiteLocation, TimedLook } from '../api/types.gen.ts';
+import type { Sent } from '../api/http.ts';
+import type { HouseLook, LibraryLook, ScheduleCheckReply, ScheduleNight, ScheduleTopic, Site, SiteLocation, TimedLook } from '../api/model.ts';
 import { Link } from '../app/Link.tsx';
 import { useLights } from '../app/LightsGate.tsx';
 import { Button, ButtonRow } from '../kit/Button.tsx';

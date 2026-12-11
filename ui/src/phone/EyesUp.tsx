@@ -43,7 +43,7 @@ import { thumbFor } from './Tonight.tsx';
 import styles from './EyesUp.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
-import type { HouseLook } from '../api/types.gen.ts';
+import type { HouseLook } from '../api/model.ts';
 
 const SAY = {
   how: 'Drag anywhere on the screen.',
