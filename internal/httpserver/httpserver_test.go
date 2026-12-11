@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/httpapi"
 	"github.com/jerejones/glowstack/internal/httpserver"
 )
 
@@ -24,14 +24,14 @@ import (
 // listener, pushes, edits and reloads concurrently (for the race
 // detector), then checks the server shuts down with the app.
 func TestServeWhileRendering(t *testing.T) {
-	srv := httpserver.New("127.0.0.1:0", api.Mount)
+	srv := httpserver.New("127.0.0.1:0", httpapi.Mount)
 	srv.Authorize = func(r *http.Request) error {
 		if r.Header.Get("X-Test-Deny") != "" {
 			return errors.New("denied")
 		}
 		return nil
 	}
-	a, err := app.New(app.Options{ConfigDir: "../../examples/fictional/config", FPS: 200,
+	a, err := app.New(app.Options{ConfigDir: "../../examples/fictional/config", FPS: 200, Effects: httpapi.RegisterEffects,
 		Services: []app.Service{srv.Service()}, Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +67,9 @@ func TestServeWhileRendering(t *testing.T) {
 					t.Errorf("push: %d %s", code, body)
 				}
 				call("PATCH", "layers/1", `{"opacity": 0.25}`)
-				call("PUT", "brightness", `{"master": 0.8, "zones": {"porch": 0.5}}`)
+				if code, body := call("PUT", "dimmers", `{"master": 0.8, "zones": {"porch": 0.5}}`); code != 200 {
+					t.Errorf("dimmers: %d %s", code, body)
+				}
 				call("GET", "status", "")
 				if i == 0 {
 					if code, body := call("POST", "reload", ""); code != 200 {

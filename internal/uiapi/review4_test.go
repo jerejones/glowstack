@@ -33,10 +33,9 @@ func TestALookPutBackByTheAPIInAGroup(t *testing.T) {
 			id = r.push("porch", "#ff0000")
 			inG("look.change", map[string]any{"look": id, "settings": map[string]any{"color": "#00ff00"}})
 		}
-		var mark struct{ ID string }
-		r.do("PUT", r.url+"/api/v1/undo", nil, &mark)
+		restore := r.bookmark()
 		inG("look.take_off", map[string]any{"look": id})
-		r.do("POST", r.url+"/api/v1/undo", map[string]any{"id": mark.ID}, nil)
+		restore()
 		req := a.req("bright")
 		req.Group = "G"
 		first := r.send("look.change", req, map[string]any{"look": id, "settings": map[string]any{"brightness": 0.5}}).must(t)

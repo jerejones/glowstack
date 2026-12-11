@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package api
+package httpapi
 
 import (
 	"encoding/json"
@@ -41,24 +41,36 @@ type Preset struct {
 	// Shadows is true for a saved preset that hides a configured one with
 	// the same id. Deleting it brings that one back.
 	Shadows bool `json:"shadows,omitempty"`
+	// About describes the look; absent when its effect is unknown.
+	About *Description `json:"about,omitempty"`
 }
 
-func toPreset(cfg *config.Config, p config.Preset) Preset {
+func (api *API) toPreset(cfg *config.Config, p config.Preset) Preset {
 	out := Preset{Pinned: cfg.PresetPins[p.ID], ID: p.ID, Name: p.Name, Targets: p.Targets, Except: p.Except, Effect: p.Effect, Params: p.Params, Source: SourceConfig}
 	if p.Saved {
 		out.Source = SourceSaved
 		out.Shadows = slices.ContainsFunc(cfg.Presets, func(q config.Preset) bool { return q.ID == p.ID && !q.Saved })
 	}
+	out.About = api.describePreset(&p)
 	return out
 }
 
 func (api *API) presets(w http.ResponseWriter, r *http.Request) error {
+	return httpserver.WritePrettyJSON(w, http.StatusOK, api.presetList())
+}
+
+// PresetList is the presets, as GET /presets and the presets topic have them.
+type PresetList struct {
+	Presets []Preset `json:"presets"`
+}
+
+func (api *API) presetList() PresetList {
 	cfg := api.app.Current().Config
 	var list []Preset
 	for _, p := range app.PresetList(cfg.Presets) {
-		list = append(list, toPreset(cfg, p))
+		list = append(list, api.toPreset(cfg, p))
 	}
-	return httpserver.WritePrettyJSON(w, http.StatusOK, map[string]any{"presets": nonNil(list)})
+	return PresetList{Presets: nonNil(list)}
 }
 
 func (api *API) preset(w http.ResponseWriter, r *http.Request) error {
@@ -67,7 +79,7 @@ func (api *API) preset(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return errorf(http.StatusNotFound, "no preset %q", r.PathValue("id"))
 	}
-	return httpserver.WritePrettyJSON(w, http.StatusOK, toPreset(cfg, *p))
+	return httpserver.WritePrettyJSON(w, http.StatusOK, api.toPreset(cfg, *p))
 }
 
 // Fields of a PUT /api/v1/presets/{id} body. Either
@@ -154,7 +166,8 @@ func (api *API) savePreset(w http.ResponseWriter, r *http.Request) error {
 	}
 	cfg := res.Config
 	saved, _ := cfg.Preset(id)
-	return httpserver.WritePrettyJSON(w, status, SavedPreset{Preset: toPreset(cfg, *saved), Dropped: res.Dropped})
+	api.hub.mark("presets")
+	return httpserver.WritePrettyJSON(w, status, SavedPreset{Preset: api.toPreset(cfg, *saved), Dropped: res.Dropped})
 }
 
 func (api *API) deletePreset(w http.ResponseWriter, r *http.Request) error {
@@ -167,8 +180,9 @@ func (api *API) deletePreset(w http.ResponseWriter, r *http.Request) error {
 	// A configured preset with the same id is in effect again.
 	cfg := res.Config
 	if p, ok := cfg.Preset(id); ok {
-		out["now"] = toPreset(cfg, *p)
+		out["now"] = api.toPreset(cfg, *p)
 	}
+	api.hub.mark("presets")
 	return httpserver.WritePrettyJSON(w, http.StatusOK, out)
 }
 
@@ -177,11 +191,11 @@ func presetError(err error) error {
 	var cerrs config.Errors
 	switch {
 	case errors.Is(err, app.ErrBadPreset):
-		return &Error{Status: http.StatusBadRequest, Message: err.Error()}
+		return &APIError{Status: http.StatusBadRequest, Message: err.Error()}
 	case errors.Is(err, app.ErrNoSavedPreset):
-		return &Error{Status: http.StatusNotFound, Message: err.Error()}
+		return &APIError{Status: http.StatusNotFound, Message: err.Error()}
 	case errors.Is(err, app.ErrReadOnlyPreset), errors.Is(err, app.ErrNoDataDir):
-		return &Error{Status: http.StatusConflict, Message: err.Error()}
+		return &APIError{Status: http.StatusConflict, Message: err.Error()}
 	case errors.As(err, &cerrs):
 		e := configError(cerrs)
 		e.Message = "the presets weren't changed: there are config errors"
@@ -205,5 +219,6 @@ func (api *API) pinPreset(w http.ResponseWriter, r *http.Request) error {
 		return presetError(err)
 	}
 	p, _ := res.Config.Preset(r.PathValue("id"))
-	return httpserver.WritePrettyJSON(w, http.StatusOK, toPreset(res.Config, *p))
+	api.hub.mark("presets")
+	return httpserver.WritePrettyJSON(w, http.StatusOK, api.toPreset(res.Config, *p))
 }

@@ -27,10 +27,9 @@ func TestUndoLeavesALaterTakeOff(t *testing.T) {
 		if colorFirst {
 			inG("look.change", map[string]any{"look": id, "settings": map[string]any{"color": "#00ff00"}})
 		}
-		var mark struct{ ID string }
-		r.do("PUT", r.url+"/api/v1/undo", nil, &mark)
+		restore := r.bookmark()
 		inG("look.take_off", map[string]any{"look": id})
-		r.do("POST", r.url+"/api/v1/undo", map[string]any{"id": mark.ID}, nil)
+		restore()
 		b.do("look.take_off", "", map[string]any{"look": id}).must(t)
 
 		ask := a.do("undo", "", nil)

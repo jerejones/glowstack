@@ -44,11 +44,10 @@ func TestUndoOutlivesOtherActivity(t *testing.T) {
 		r.a.Stack.SetFades(stack.Fades{})
 		id := r.push("porch", "#ff0000")
 		a, b := r.screen("A"), r.screen("B")
-		var mark struct{ ID string }
-		r.do("PUT", r.url+"/api/v1/undo", nil, &mark)
+		restore := r.bookmark()
 		a.do("look.take_off", "", map[string]any{"look": id}).must(t)
 		if bTakesOffAgain {
-			r.do("POST", r.url+"/api/v1/undo", map[string]any{"id": mark.ID}, nil)
+			restore()
 			b.do("look.take_off", "", map[string]any{"look": id}).must(t)
 		}
 		churn(t, r, 3)

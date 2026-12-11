@@ -307,9 +307,10 @@ func TestTheVersionCoversEverythingPutOnAndRaiseRead(t *testing.T) {
 }
 
 // changeWaits is told when change, started while a command holds the
-// house, next waits for the lock it needs: a reload and a look put on
-// through /api/v1 the stack's, a try-on change the command lock, a dimmer
-// set through /api/v1 the dimmers'. Only that caller is told of: the hub
+// house, next waits for the lock it needs: a reload the stack's, a look put
+// on through /api/v1 the dimmers' (for its undo step) or the stack's, a
+// try-on change the command lock, a dimmer set through /api/v1 the
+// dimmers' (for its undo step, then its set). Only that caller is told of: the hub
 // and the sockets take the same locks.
 func changeWaits(r *rig, change string) (waits <-chan struct{}, stop func()) {
 	switch change {
@@ -321,9 +322,18 @@ func changeWaits(r *rig, change string) (waits <-chan struct{}, stop func()) {
 		// Only commands take the command lock, and the one held has it.
 		return contended(func(fn func()) { r.uiOf().hooks.commandsContended.Store(&fn) }), func() { r.uiOf().hooks.commandsContended.Store(nil) }
 	case "the house":
-		return contendedIn("stack.(*Stack).Push", func(fn func()) { r.a.Stack.Contended.Store(&fn) }), func() { r.a.Stack.Contended.Store(nil) }
+		// A look put on through /api/v1 keeps its undo step under the
+		// dimmers' lock, then pushes under the stack's: either is the
+		// command's.
+		return contendedIn("httpapi.layerRoutes.push", func(fn func()) {
+				r.a.Stack.Contended.Store(&fn)
+				r.a.OnContended(func(lock string) { onlyIf(lock == "dimmers", fn) })
+			}), func() {
+				r.a.Stack.Contended.Store(nil)
+				r.a.OnContended(nil)
+			}
 	default: // a dimmer
-		return contendedIn("app.(*App).SetDimmers", func(fn func()) { r.a.OnContended(func(lock string) { onlyIf(lock == "dimmers", fn) }) }),
+		return contendedIn("httpapi.(*API).setDimmers", func(fn func()) { r.a.OnContended(func(lock string) { onlyIf(lock == "dimmers", fn) }) }),
 			func() { r.a.OnContended(nil) }
 	}
 }
@@ -383,7 +393,7 @@ func TestNothingTheVersionCoversLandsBetweenCompareAndCommit(t *testing.T) {
 						case "the house":
 							r.push("shed", "#00ff00")
 						case "a dimmer":
-							r.do("PUT", r.url+"/api/v1/brightness", map[string]any{"master": 0.6}, nil)
+							r.do("PUT", r.url+"/api/v1/dimmers", map[string]any{"master": 0.6}, nil)
 						}
 					}()
 					<-waits // the change waits for a lock this command holds

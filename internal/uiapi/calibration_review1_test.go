@@ -141,7 +141,7 @@ func TestACalibrationLightsOnlyItsTarget(t *testing.T) {
 		{"stop", ui("cal.stop", nil), "none"},
 		{"start again", ui("cal.start", nil), ""},
 		{"abandoned: the lease ends", func(w *walker) { w.expire() }, "none"},
-		{"the old API ends it", func(w *walker) { w.legacy("/end", nil) }, "none"},
+		{"the old API ends it", func(w *walker) { w.legacy("/stop", nil) }, "none"},
 	}
 	for name, prelude := range preludes {
 		t.Run(name, func(t *testing.T) {
@@ -167,10 +167,15 @@ type walker struct {
 	beyond map[string]int // the old API's mark past a strip, by controller
 }
 
-func (w *walker) legacy(path string, body any) calibrate.State {
+// legacy calls the old API as glowctl does, in its wide mode.
+func (w *walker) legacy(path string, body map[string]any) calibrate.State {
 	w.t.Helper()
+	if body == nil {
+		body = map[string]any{}
+	}
+	body["wide"] = true
 	var st calibrate.State
-	if code := w.r.do("POST", w.r.url+calibrate.Prefix+path, body, &st); code != 200 {
+	if code := w.r.do("POST", w.r.url+"/api/v1/calibration"+path, body, &st); code != 200 {
 		w.t.Fatalf("old API %s: %d", path, code)
 	}
 	return st
@@ -295,8 +300,8 @@ func TestPracticeWritesNothing(t *testing.T) {
 	file := filepath.Join(r.a.Current().Config.DataDir, config.AnchorsFileName)
 	// A real step first, by the old API, which practice mode doesn't
 	// govern, so there is a saved step to undo.
-	r.do("POST", r.url+calibrate.Prefix+"/start", map[string]any{"target": eaveMid}, nil)
-	r.do("POST", r.url+calibrate.Prefix+"/confirm", map[string]any{}, nil)
+	r.do("POST", r.url+"/api/v1/calibration/start", map[string]any{"target": eaveMid}, nil)
+	r.do("POST", r.url+"/api/v1/calibration/confirm", map[string]any{}, nil)
 	before, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)

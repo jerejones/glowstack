@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package api
+package httpapi
 
 import (
 	"net/http"
@@ -38,10 +38,9 @@ func TestDeleteWithFadeOutQuery(t *testing.T) {
 	}
 }
 
-func TestPutLayersAtomicReplaceAndPresetTargets(t *testing.T) {
+// A layer pushed from a preset with targets and except takes them.
+func TestPresetTargetsAndExcept(t *testing.T) {
 	f := newFixture(t, nil)
-
-	// Save a preset with targets and except.
 	saved := f.must(http.StatusCreated, "PUT", "/api/v1/presets/porch-less-north", map[string]any{
 		"name":    "Porch & Shed less North",
 		"targets": []string{"porch", "shed"},
@@ -52,38 +51,12 @@ func TestPutLayersAtomicReplaceAndPresetTargets(t *testing.T) {
 	if !slices.Equal(strs(saved["targets"]), []string{"porch", "shed"}) || !slices.Equal(strs(saved["except"]), []string{"shed-north"}) {
 		t.Fatalf("saved preset targets/except: %v", saved)
 	}
-
-	// Start with an unrelated layer on yard.
-	f.push("yard", "#0000ff", map[string]any{"fade_in": "0s", "fade_out": "30s"})
-
-	// Atomic PUT /api/v1/layers replaces the stack, inherits preset targets/except,
-	// clears the old layer immediately (fade_out=0s), and sets zone brightnesses.
-	out := f.must(http.StatusOK, "PUT", "/api/v1/layers", map[string]any{
-		"fade_out": "0s",
-		"zones":    map[string]any{"front": 1, "porch": 1},
-		"layers": []map[string]any{
-			{"owner": "ha", "preset": "porch-less-north", "params": map[string]any{"fade_in": "0s"}},
-		},
+	top := f.must(http.StatusCreated, "POST", "/api/v1/layers", map[string]any{
+		"owner": "ha", "preset": "porch-less-north", "params": map[string]any{"fade_in": "0s"},
 	})
-	layers := out["layers"].([]any)
-	if len(layers) != 1 {
-		t.Fatalf("PUT layers count = %d, want 1", len(layers))
-	}
-	top := layers[0].(map[string]any)
 	if top["preset"] != "porch-less-north" || !slices.Equal(strs(top["targets"]), []string{"porch", "shed"}) || !slices.Equal(strs(top["except"]), []string{"shed-north"}) {
-		t.Fatalf("top layer = %v", top)
+		t.Fatalf("layer = %v", top)
 	}
 	f.render(0)
 	f.expect(f.porch, "100", "porch lit by preset")
-
-	// All-or-nothing validation: a bad zone leaves the existing stack untouched.
-	if code, _ := f.do("PUT", "/api/v1/layers", map[string]any{
-		"zones":  map[string]any{"no-such-zone": 1},
-		"layers": []map[string]any{},
-	}); code != http.StatusBadRequest {
-		t.Fatalf("bad zone PUT: got %d, want 400", code)
-	}
-	if f.app.Stack.Len() != 1 {
-		t.Fatalf("failed PUT mutated stack: len=%d", f.app.Stack.Len())
-	}
 }

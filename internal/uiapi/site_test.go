@@ -17,6 +17,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/httpapi"
 	"github.com/jerejones/glowstack/internal/uiapi/site"
 )
 
@@ -28,7 +29,7 @@ func newSiteApp(t *testing.T, site string) *app.App {
 	if err := os.CopyFS(data, os.DirFS(filepath.Join(root, "data"))); err != nil {
 		t.Fatal(err)
 	}
-	a, err := app.New(app.Options{ConfigDir: filepath.Join(root, "config"), DataDir: data, Log: slog.New(slog.DiscardHandler)})
+	a, err := app.New(app.Options{ConfigDir: filepath.Join(root, "config"), DataDir: data, Log: slog.New(slog.DiscardHandler), Effects: httpapi.RegisterEffects})
 	if err != nil {
 		t.Fatal(err)
 	}

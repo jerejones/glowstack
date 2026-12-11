@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package api
+package httpapi
 
 import (
 	"encoding/json"
@@ -42,7 +42,7 @@ func TestNativeAPIChangesAreTheAPIs(t *testing.T) {
 		t.Errorf("push: changed by %+v", by)
 	}
 	f.must(http.StatusOK, "PATCH", "/api/v1/layers/"+id, map[string]any{"params": map[string]any{"color": "#00ff00"}})
-	f.must(http.StatusOK, "PUT", "/api/v1/brightness", map[string]any{"master": 0.5, "zones": map[string]any{"porch": 0.25}})
+	f.must(http.StatusOK, "PUT", "/api/v1/dimmers", map[string]any{"master": 0.5, "zones": map[string]any{"porch": 0.25}})
 	f.must(http.StatusNoContent, "DELETE", "/api/v1/layers/"+id, nil)
 
 	es := f.lastEntries(5)
@@ -89,9 +89,8 @@ func TestGlowctlUserAgentIsTheCommandLine(t *testing.T) {
 
 func TestUndoAndLibraryRecordWho(t *testing.T) {
 	f := newFixture(t, nil)
-	mark := f.must(http.StatusOK, "PUT", "/api/v1/undo", nil)
 	f.push("porch", "#ff0000", nil)
-	f.must(http.StatusOK, "POST", "/api/v1/undo", map[string]any{"id": mark["id"]})
+	f.must(http.StatusOK, "POST", "/api/v1/undo", nil)
 	if e := f.lastEntries(1)[0]; e.What != journal.Reinstate || e.By != journal.API {
 		t.Errorf("undo recorded as %+v", e)
 	}
@@ -155,7 +154,7 @@ func TestReloadDroppingALook(t *testing.T) {
 func TestHistoryAndDimmersSurviveARestart(t *testing.T) {
 	f := newFixture(t, nil)
 	f.push("porch", "#ff0000", nil)
-	f.must(http.StatusOK, "PUT", "/api/v1/brightness", map[string]any{"zones": map[string]any{"porch": 0.25}})
+	f.must(http.StatusOK, "PUT", "/api/v1/dimmers", map[string]any{"zones": map[string]any{"porch": 0.25}})
 	f.restart()
 	if es := f.app.Journal.Entries(); len(es) != 2 || es[1].What != journal.Dimmer {
 		t.Fatalf("history after restart %+v", es)
@@ -180,7 +179,7 @@ func TestHistoryAndDimmersSurviveARestart(t *testing.T) {
 	}
 }
 
-// The layer replies have exactly the fields they had before.
+// The layer replies have exactly these fields.
 func TestLayerReplyFieldsUnchanged(t *testing.T) {
 	f := newFixture(t, nil)
 	out := f.must(http.StatusCreated, "POST", "/api/v1/layers", map[string]any{"target": "porch", "effect": "solid",
@@ -190,7 +189,7 @@ func TestLayerReplyFieldsUnchanged(t *testing.T) {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	want := []string{"created", "effect", "expires", "id", "lifetime", "owner", "params", "position", "seed", "target", "updated"}
+	want := []string{"created", "effect", "expires", "id", "lifetime", "occlusion", "owner", "params", "position", "seed", "target", "updated"}
 	if !slices.Equal(keys, want) {
 		t.Errorf("layer reply keys %v, want %v", keys, want)
 	}
@@ -204,9 +203,8 @@ func TestUndoKeepsWhoChangedUntouchedLooks(t *testing.T) {
 	req.Header.Set("User-Agent", journal.CLIUserAgent)
 	f.h.ServeHTTP(httptest.NewRecorder(), req)
 	kept := f.app.Stack.List()[0].ID
-	mark := f.must(http.StatusOK, "PUT", "/api/v1/undo", nil)
 	added := f.push("porch", "#ff0000", nil)
-	f.must(http.StatusOK, "POST", "/api/v1/undo", map[string]any{"id": mark["id"]})
+	f.must(http.StatusOK, "POST", "/api/v1/undo", nil)
 	if by := f.layer(kept).ChangedBy; by != journal.CLI {
 		t.Errorf("untouched look now changed by %+v", by)
 	}
@@ -258,7 +256,7 @@ func TestPinAndUnpinSaySo(t *testing.T) {
 // longer known.
 func TestDimmerSetterDroppedWhenTheLevelMoved(t *testing.T) {
 	f := newFixture(t, nil)
-	f.must(http.StatusOK, "PUT", "/api/v1/brightness", map[string]any{"master": 0.5, "zones": map[string]any{"porch": 0.25, "front": 0.75}})
+	f.must(http.StatusOK, "PUT", "/api/v1/dimmers", map[string]any{"master": 0.5, "zones": map[string]any{"porch": 0.25, "front": 0.75}})
 	if err := f.app.Close(); err != nil {
 		t.Fatal(err)
 	}

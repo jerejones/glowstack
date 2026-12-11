@@ -254,7 +254,7 @@ func TestOtherHandsArriveQuickly(t *testing.T) {
 	}{
 		{"control API", func(r *rig) { r.push("porch", "#00ff00") }, Source{Kind: "api", Label: "API"}, "put_on"},
 		{"control API dimmer", func(r *rig) {
-			r.do("PATCH", r.url+"/api/v1/brightness", map[string]any{"zones": map[string]any{"porch": 0.4}}, nil)
+			r.do("PUT", r.url+"/api/v1/dimmers", map[string]any{"zones": map[string]any{"porch": 0.4}}, nil)
 		}, Source{Kind: "api", Label: "API"}, "dimmer"},
 		{"glowctl", func(r *rig) {
 			if code := ctl.Main([]string{"--server", r.url, "push", "shed", "solid", "color=#0000ff"}, io.Discard, io.Discard); code != 0 {

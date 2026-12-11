@@ -142,7 +142,10 @@ type App struct {
 	held atomic.Pointer[func(time.Duration)]
 
 	levels levels
-	stats  stats
+	// undo is the house's undo and redo steps, under levels.stateMu, and
+	// the lock that serializes the undoable changes (undo.go).
+	undo  undoHistory
+	stats stats
 	// libraryBlocked, set at start, refuses library changes (migrateBases).
 	libraryBlocked error
 	// Frame-loop state: the reload generation and brightness version the

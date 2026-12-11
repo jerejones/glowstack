@@ -73,7 +73,12 @@ type calItem struct {
 func (c *client) calibrate(args []string) error {
 	path, body := "calibration", any(nil)
 	method := "GET"
-	post := func(p string, b any) { method, path, body = "POST", "calibration/"+p, b }
+	// The command line calibrates in the wide mode: it may aim at a whole
+	// controller, and a confirm stays put unless --next is given.
+	post := func(p string, b map[string]any) {
+		b["wide"] = true
+		method, path, body = "POST", "calibration/"+p, b
+	}
 	if len(args) > 0 {
 		cmd, rest := args[0], args[1:]
 		switch {
@@ -91,7 +96,7 @@ func (c *client) calibrate(args []string) error {
 			}
 			post("start", b)
 		case cmd == "stop":
-			post("end", map[string]any{})
+			post("stop", map[string]any{})
 		case cmd == "next" || cmd == "prev":
 			post("next", map[string]any{"back": cmd == "prev"})
 		case strings.HasPrefix(cmd, "+") || strings.HasPrefix(cmd, "-"):
@@ -147,7 +152,7 @@ func (c *client) calibrate(args []string) error {
 			if err != nil {
 				return err
 			}
-			post("target", t)
+			post("aim", map[string]any{"target": t})
 		}
 	}
 	var st calState

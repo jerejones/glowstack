@@ -389,6 +389,14 @@ func (a *App) GainsFor(master float64, zones map[string]float64) (float32, []flo
 	return float32(master), zoneGains(v.Config, v.Layout, all, nil)
 }
 
+// Gains is GainsFor the dimmers as they are now, worked out against v's
+// config and layout, so its per-light gains index v's lights even if a
+// reload has published another layout since.
+func (a *App) Gains(v Snapshot) (float32, []float32) {
+	b := a.Brightness()
+	return float32(b.Master), zoneGains(v.Config, v.Layout, b.Zones, nil)
+}
+
 // LevelsVersion is the dimmers' version: it goes up with every level set,
 // at the one place a level is set.
 func (a *App) LevelsVersion() uint64 {

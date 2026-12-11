@@ -22,7 +22,7 @@ import (
 
 // Undo held by test (decision F5a.12; the build's decision 18). Every
 // sequence of a set's operations up to its length runs through real HTTP
-// (the command endpoint, /api/v1's bookmark and restore) and through a
+// (the command endpoint, and the stack's own snapshot and reinstate) and through a
 // reference model of the rule, and after every operation the two agree
 // on the class of reply and on the house. Each sequence also runs past a
 // second oracle that knows nothing of marks, only the raw log of changes
@@ -556,7 +556,7 @@ func (w *modelWorld) run(seq []mop, grouped bool) (failure string, replies []str
 		delete(w.r.shown, sc.session.Session) // the steps were cleared
 	}
 	w.r.shownMu.Unlock()
-	mark := ""
+	var mark func()
 
 	read := func() (out []mLook, order []int, level float64) {
 		for _, id := range ids {
@@ -628,17 +628,15 @@ func (w *modelWorld) run(seq []mop, grouped bool) (failure string, replies []str
 			got = class(w.send(who, "undo", nil, "", what == "undo!"))
 			want = m.undo(who, what == "undo!")
 		case "mark":
-			var p struct{ ID string }
-			r.do("PUT", r.url+"/api/v1/undo", nil, &p)
-			mark, got, want = p.ID, "done", "done"
+			mark, got, want = r.bookmark(), "done", "done"
 			m.saved, m.savedOrder, m.savedKeys = slices.Clone(m.looks), slices.Clone(m.order), slices.Clone(m.keys)
 		case "restore":
-			if r.do("POST", r.url+"/api/v1/undo", map[string]any{"id": mark}, nil) == 200 {
+			got = "refused"
+			if mark != nil {
+				mark()
 				got = "done"
-			} else {
-				got = "refused"
 			}
-			mark = ""
+			mark = nil
 			want = m.restore()
 		case "expire":
 			r.a.Stack.Frame(r.a.Clock.Now().Add(2*time.Hour), nil)

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jerejones/glowstack/internal/api"
+	"github.com/jerejones/glowstack/internal/httpapi"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/strip"
 )
@@ -20,7 +20,7 @@ import (
 func TestThumbnails(t *testing.T) {
 	t.Parallel()
 	a := newSiteApp(t, "fictional-large")
-	s := httpserver.New("", Mount(Options{Files: built}), api.Mount)
+	s := httpserver.New("", Mount(Options{Files: built}), httpapi.Mount)
 	if err := s.Mount(a); err != nil {
 		t.Fatal(err)
 	}
@@ -39,13 +39,13 @@ func TestThumbnails(t *testing.T) {
 		if err != nil || img.Bounds().Dx() != strip.Pixels || img.Bounds().Dy() != strip.Frames {
 			t.Errorf("%s: %v %v", id, err, img.Bounds())
 		}
-		_, old := get(t, srv.URL+"/api/v1/presets/"+id+"/strip.png")
+		_, old := get(t, srv.URL+"/api/v1/presets/"+id+"/thumb.png")
 		if !bytes.Equal([]byte(body), []byte(old)) {
 			t.Errorf("%s: the thumbnail is not the control API's sprite", id)
 		}
 	}
 	res, body := get(t, srv.URL+"/api/ui/v1/patterns/chase/thumb.png")
-	_, old := get(t, srv.URL+"/api/v1/effects/chase/strip.png")
+	_, old := get(t, srv.URL+"/api/v1/effects/chase/thumb.png")
 	if res.StatusCode != http.StatusOK || body != old {
 		t.Errorf("pattern: %d", res.StatusCode)
 	}

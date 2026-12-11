@@ -50,7 +50,7 @@ var coreDomain = map[string]bool{
 }
 
 var surfaces = map[string]bool{
-	"api":            true,
+	"httpapi":        true,
 	"calibrate":      true,
 	"ctl":            true,
 	"fakewled":       true,
@@ -69,8 +69,9 @@ var surfaces = map[string]bool{
 // otherInternal lists non-domain, non-surface internal packages so
 // TestGoPackageLayering fails closed when a new internal/ package is added.
 var otherInternal = map[string]bool{
-	"app":         true,
-	"uiapi/tsgen": true,
+	"app":           true,
+	"httpapi/tsgen": true,
+	"uiapi/tsgen":   true,
 }
 
 func walkInternalGo(t *testing.T, mode parser.Mode, fn func(pkg, rel string, fset *token.FileSet, file *ast.File)) {
@@ -140,8 +141,11 @@ func TestGoPackageLayering(t *testing.T) {
 			if pkg == "httpserver" && surfaces[target] {
 				t.Errorf("%s: httpserver must not import surface package %q", rel, target)
 			}
-			if (pkg == "uiapi" || strings.HasPrefix(pkg, "uiapi/")) && target == "api" {
-				t.Errorf("%s: %s (v2) must not import legacy api (v1); extract shared domain logic instead", rel, pkg)
+			if (pkg == "uiapi" || strings.HasPrefix(pkg, "uiapi/")) && target == "httpapi" {
+				t.Errorf("%s: %s must not import httpapi; extract shared domain logic instead", rel, pkg)
+			}
+			if pkg == "httpapi" && (target == "uiapi" || strings.HasPrefix(target, "uiapi/")) {
+				t.Errorf("%s: httpapi must not import %s; extract shared domain logic instead", rel, target)
 			}
 			// tsgen generates the UI's types from uiapi's: it is the one
 			// subpackage that reads its parent.
@@ -151,8 +155,8 @@ func TestGoPackageLayering(t *testing.T) {
 			if pkg == "uiapi/wire" && target != "calibrate" {
 				t.Errorf("%s: uiapi/wire must remain a leaf DTO package; unexpected import %q", rel, target)
 			}
-			if pkg == "api" && target == "wled" {
-				t.Errorf("%s: api must not import wled; use shared app helpers instead", rel)
+			if pkg == "httpapi" && target == "wled" {
+				t.Errorf("%s: httpapi must not import wled; use shared app helpers instead", rel)
 			}
 		}
 	})
@@ -174,8 +178,8 @@ func TestNoHandRolledCmpOr(t *testing.T) {
 
 func TestCanonicalHTTPHelpers(t *testing.T) {
 	checked := map[string]bool{
-		"api":       true,
 		"calibrate": true,
+		"httpapi":   true,
 		"uiapi":     true,
 	}
 	walkInternalGo(t, 0, func(pkg, rel string, _ *token.FileSet, file *ast.File) {
@@ -274,7 +278,7 @@ func TestNoDirectCompositorBrightness(t *testing.T) {
 // an atomic Snapshot, and the app has two locks, dataMu (the data gate)
 // then stateMu (the levels). The only other mutexes are leaves that
 // guard their own bookkeeping and never take another lock, and
-// Scheduler.tick, taken before every other. The frame loop (RenderFrame)
+// Scheduler.tick and undoHistory.mu, each taken before every other. The frame loop (RenderFrame)
 // never takes the data gate.
 func TestAppLocks(t *testing.T) {
 	allowed := map[string]bool{
@@ -283,6 +287,7 @@ func TestAppLocks(t *testing.T) {
 		"stats.mu":       true, // leaf: the frame counters
 		"Scheduler.mu":   true, // leaf: the runner's bookkeeping
 		"Scheduler.tick": true, // one tick at a time; taken first, held across the hooks (dataMu, stateMu)
+		"undoHistory.mu": true, // one undoable change, Undo or Redo at a time; taken first
 	}
 	sawSnap := false
 	walkInternalGo(t, 0, func(pkg, rel string, _ *token.FileSet, file *ast.File) {
@@ -354,8 +359,9 @@ func types(e ast.Expr) string {
 // through internal/storage's atomic Store rather than raw os file writes.
 func TestStorageWritesThroughStore(t *testing.T) {
 	allowed := map[string]bool{
-		"storage":     true,
-		"uiapi/tsgen": true,
+		"httpapi/tsgen": true,
+		"storage":       true,
+		"uiapi/tsgen":   true,
 	}
 	forbidden := map[string]bool{
 		"WriteFile":  true,

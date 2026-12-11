@@ -78,8 +78,9 @@ bin/glowstack ctl push shed glitter             # rainbow with white sparkles
 bin/glowstack ctl push porch solid color=#000000   # the porch goes dark …
 bin/glowstack ctl layers
 bin/glowstack ctl rm 3                          # … and rejoins the yard (use the id shown)
-bin/glowstack ctl bri 0.5                       # master brightness
+bin/glowstack ctl bri 0.5                       # master dimmer
 bin/glowstack ctl bri porch 30%                 # one zone
+bin/glowstack ctl undo                          # … and back again
 bin/glowstack ctl push porch solid color=#0040ff   # a blue porch
 bin/glowstack ctl save-preset blue-porch --from-layer 4   # keep it (use the id shown)
 bin/glowstack ctl presets                       # saved ones say "saved"
@@ -96,7 +97,7 @@ bin/glowstack ctl layers                        # owner wled-device:porch/0
 ```
 
 Controller health is available as `health.controllers` in `/api/v1/status`
-and as `health` on each `/api/v1/controllers` entry. Every configured
+(and as the `health` topic on `/api/v1/ws`). Every configured
 controller appears; disabled output has `sending: false` and
 `reachable: null`.
 

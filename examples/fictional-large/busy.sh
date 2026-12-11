@@ -8,13 +8,12 @@
 # Puts the large fictional site's twelve standard looks on, bottom first,
 # after taking everything off. GLOWCTL is the client (default glowctl);
 # GLOWSTACK_URL says where the server is, as for glowctl itself. One
-# look is put on a second place through the UI's commands (glowctl do),
-# which alone can make a place of two.
+# look is moved onto two places that are not one area.
 set -eu
 ctl=${GLOWCTL:-glowctl}
 
 # Refuse any server that isn't running this site, before changing anything.
-if ! $ctl areas | grep -qw far-west-fence-sections-past-the-cart-gate; then
+if ! $ctl zones | grep -qw far-west-fence-sections-past-the-cart-gate; then
   echo "busy: the server isn't running examples/fictional-large; nothing changed" >&2
   exit 1
 fi
@@ -41,5 +40,5 @@ $ctl push --id busy-11 north-fence cinder-walk >/dev/null
 # see-through
 $ctl push --id busy-12 awning hoarfrost-twinkle >/dev/null
 # on two places that are not one area
-$ctl do look.change look=busy-03 add=porch-steps >/dev/null
+$ctl edit busy-03 'targets=["shed","porch-steps"]' >/dev/null
 echo "busy: 12 looks on"

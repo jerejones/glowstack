@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/httpapi"
 	"github.com/jerejones/glowstack/internal/httpserver"
 )
 
@@ -32,12 +32,13 @@ func serve(t *testing.T) (*app.App, string) {
 	}
 	os.WriteFile(filepath.Join(data, "anchors.yaml"), b, 0o644)
 	a, err := app.New(app.Options{ConfigDir: "../../examples/fictional/config", DataDir: data,
-		Clock: clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC)), Log: slog.New(slog.DiscardHandler)})
+		Clock: clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC)), Log: slog.New(slog.DiscardHandler),
+		Effects: httpapi.RegisterEffects})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { a.Close() })
-	srv := httpserver.New("", api.Mount)
+	srv := httpserver.New("", httpapi.Mount)
 	if err := srv.Mount(a); err != nil {
 		t.Fatal(err)
 	}
@@ -88,10 +89,18 @@ func TestCommands(t *testing.T) {
 	run("common to every layer: mapping", "effects")
 	run("color", "effects", "solid")
 	run("warm-white", "presets")
-	run("porch", "areas")
-	run("Glowstack Porch", "zones")
-	run("default: front-sweep", "mappings")
+	run("porch", "zones")
+	run("default: front-sweep", "travels")
 	run("192.0.2.", "controllers")
+	run("porch", "strips")
+	run("undone: 1 layers", "undo")
+	if b := a.Brightness(); b.Zones["porch"] != 1 {
+		t.Errorf("undo left the porch dimmer at %v", b.Zones["porch"])
+	}
+	run("redone: 1 layers", "redo")
+	if b := a.Brightness(); b.Zones["porch"] != 0.5 {
+		t.Errorf("redo left the porch dimmer at %v", b.Zones["porch"])
+	}
 	run("saved preset red: solid", "save-preset", "red", "solid", "--name", "Red", "color=#ff0000")
 	run("saved preset red-glow: solid", "save-preset", "red-glow", "--from-layer", "2", "brightness=", "opacity=0.5")
 	if p, ok := a.Current().Config.Preset("red-glow"); !ok || !p.Saved || p.Params["opacity"] != 0.5 || p.Params["brightness"] != nil || p.Params["color"] == nil {
@@ -102,7 +111,7 @@ func TestCommands(t *testing.T) {
 		t.Errorf("presets:\n%s", out)
 	}
 	run("deleted preset red", "rm-preset", "red")
-	run("1084 pixels", "status")
+	run("1084 lights", "status")
 	run("reloaded: 1084 pixels (was 1084)", "reload")
 	run("removed 1 layers", "rm", "--all")
 
@@ -121,7 +130,7 @@ func TestErrors(t *testing.T) {
 		code int
 		want string
 	}{
-		{[]string{"push", "nowhere", "solid"}, 1, `no area "nowhere"`},
+		{[]string{"push", "nowhere", "solid"}, 1, `no zone "nowhere"`},
 		{[]string{"push", "porch", "solid", "colour=#fff"}, 1, `has no parameter "colour"`},
 		{[]string{"push", "porch"}, 2, "want <area>"},
 		{[]string{"push", "porch", "solid", "color"}, 2, "want key=value"},

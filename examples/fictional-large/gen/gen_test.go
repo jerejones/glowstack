@@ -17,11 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/ctl"
+	"github.com/jerejones/glowstack/internal/httpapi"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/output"
@@ -89,7 +89,7 @@ func startSite(t *testing.T, o options) (*app.App, string) {
 		t.Fatal(err)
 	}
 	a, err := app.New(app.Options{ConfigDir: filepath.Join(dir, "config"), DataDir: filepath.Join(dir, "data"),
-		Clock: clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC)), Log: slog.New(slog.DiscardHandler)})
+		Clock: clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC)), Log: slog.New(slog.DiscardHandler), Effects: httpapi.RegisterEffects})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestWorstCase(t *testing.T) {
 // serve puts the API of a on an httptest server.
 func serve(t *testing.T, a *app.App) string {
 	t.Helper()
-	srv := httpserver.New("", api.Mount, uiapi.Mount(uiapi.Options{}))
+	srv := httpserver.New("", httpapi.Mount, uiapi.Mount(uiapi.Options{}))
 	if err := srv.Mount(a); err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +406,7 @@ func TestBusy(t *testing.T) {
 func TestBusyRefusesOtherSites(t *testing.T) {
 	data := t.TempDir()
 	a, err := app.New(app.Options{ConfigDir: "../../fictional/config", DataDir: data,
-		Clock: clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC)), Log: slog.New(slog.DiscardHandler)})
+		Clock: clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC)), Log: slog.New(slog.DiscardHandler), Effects: httpapi.RegisterEffects})
 	if err != nil {
 		t.Fatal(err)
 	}

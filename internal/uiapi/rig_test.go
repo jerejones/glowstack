@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -28,16 +27,13 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
-	"github.com/jerejones/glowstack/internal/calibrate"
 	"github.com/jerejones/glowstack/internal/clock"
-	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/fakewled"
+	"github.com/jerejones/glowstack/internal/httpapi"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/output/ddp"
-	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/storage"
 	"github.com/jerejones/glowstack/internal/wled"
 )
@@ -113,7 +109,7 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		copyTree(t, filepath.Join(dir, "data"), o.data)
 	}
 	r := &rig{t: t, log: &logRecorder{}, wled: map[string]string{}, data: o.data}
-	srv := httpserver.New("127.0.0.1:0", api.Mount, calibrate.Mount, Mount(Options{Practice: !o.live}))
+	srv := httpserver.New("127.0.0.1:0", httpapi.Mount, Mount(Options{Practice: !o.live}))
 	services := append([]app.Service{srv.Service(), app.RunSchedule}, o.services...)
 	if o.wled {
 		services = append(services, wled.New(wled.Options{Bind: "127.0.0.1:0"}).Service())
@@ -123,7 +119,7 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		cfgDir = o.config
 	}
 	opts := app.Options{ConfigDir: cfgDir, DataDir: o.data, Services: services, Log: slog.New(r.log), Clock: o.clock,
-		Effects: func(reg *render.Registry) error { return errors.Join(effects.Register(reg), calibrate.Register(reg)) }}
+		Effects: httpapi.RegisterEffects}
 	if o.fakes {
 		r.fakes = map[string]*fakewled.Device{}
 		var targets []ddp.Target

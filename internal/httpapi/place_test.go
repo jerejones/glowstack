@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package api
+package httpapi
 
 import (
 	"encoding/json"
@@ -80,14 +80,13 @@ func TestAPIReportsASetAndTargetReplacesIt(t *testing.T) {
 	f.expect(f.porch, "010", "the set's porch")
 
 	// Undo puts a set back exactly.
-	mark := f.must(http.StatusOK, "PUT", "/api/v1/undo", nil)
 	l = f.must(http.StatusOK, "PATCH", "/api/v1/layers/"+set.ID, map[string]any{"target": "yard"})
 	if l["target"] != "yard" || l["targets"] != nil || l["except"] != nil {
 		t.Errorf("target didn't replace the set: %v", l)
 	}
 	f.render(0)
 	f.expect(f.porch, "000", "the porch, once the look is only on the yard")
-	f.must(http.StatusOK, "POST", "/api/v1/undo", map[string]any{"id": mark["id"]})
+	f.must(http.StatusOK, "POST", "/api/v1/undo", nil)
 	if got := f.layer(set.ID); got.Target != "porch" || !slices.Equal(got.Targets, set.Targets) || !slices.Equal(got.Except, set.Except) {
 		t.Errorf("undo: %+v", got)
 	}

@@ -5,7 +5,6 @@
 package ctl
 
 import (
-	"errors"
 	"log/slog"
 	"net/http/httptest"
 	"os"
@@ -14,13 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
-	"github.com/jerejones/glowstack/internal/calibrate"
 	"github.com/jerejones/glowstack/internal/clock"
-	"github.com/jerejones/glowstack/internal/effects"
+	"github.com/jerejones/glowstack/internal/httpapi"
 	"github.com/jerejones/glowstack/internal/httpserver"
-	"github.com/jerejones/glowstack/internal/render"
 )
 
 func TestCalibrateCommands(t *testing.T) {
@@ -32,12 +28,12 @@ func TestCalibrateCommands(t *testing.T) {
 	os.WriteFile(filepath.Join(data, "anchors.yaml"), b, 0o644)
 	a, err := app.New(app.Options{ConfigDir: "../../examples/fictional/config", DataDir: data,
 		Clock: clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC)), Log: slog.New(slog.DiscardHandler),
-		Effects: func(r *render.Registry) error { return errors.Join(effects.Register(r), calibrate.Register(r)) }})
+		Effects: httpapi.RegisterEffects})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { a.Close() })
-	srv := httpserver.New("", api.Mount, calibrate.Mount)
+	srv := httpserver.New("", httpapi.Mount)
 	if err := srv.Mount(a); err != nil {
 		t.Fatal(err)
 	}

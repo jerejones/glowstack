@@ -89,10 +89,9 @@ func TestUndoAfterTheAPIPutALookBack(t *testing.T) {
 			r.send(name, req, fields).must(t)
 		}
 		inG("look.change", map[string]any{"look": id, "settings": map[string]any{"color": "#00ff00"}})
-		var mark struct{ ID string }
-		r.do("PUT", r.url+"/api/v1/undo", nil, &mark)
+		restore := r.bookmark()
 		inG("look.take_off", map[string]any{"look": id})
-		r.do("POST", r.url+"/api/v1/undo", map[string]any{"id": mark.ID}, nil)
+		restore()
 		switch then {
 		case "B brightness":
 			b.do("look.change", "", map[string]any{"look": id, "settings": map[string]any{"brightness": 0.8}}).must(t)

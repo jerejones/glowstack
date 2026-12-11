@@ -67,7 +67,7 @@ class Native:
         return [l for l in self.get("/api/v1/layers")["layers"] if l.get("owner") == owner]
 
     def brightness(self, zone: str) -> float:
-        return self.get("/api/v1/brightness")["zones"][zone]
+        return self.get("/api/v1/dimmers")["zones"][zone]
 
 
 CHECKS = 0
@@ -214,12 +214,12 @@ async def test_front(led: WLED, api: Native) -> None:
             break
         await asyncio.sleep(0.1)
     check(bool(seen) and not seen[-1].state.segments[0].on, "websocket pushes a layer removed through the native API")
-    api.send("PUT", "/api/v1/brightness", {"zones": {"front": 0.25}})
+    api.send("PUT", "/api/v1/dimmers", {"zones": {"front": 0.25}})
     for _ in range(50):
         if seen and seen[-1].state.brightness == 64:
             break
         await asyncio.sleep(0.1)
-    check(bool(seen) and seen[-1].state.brightness == 64, "websocket pushes a zone brightness set through the native API")
+    check(bool(seen) and seen[-1].state.brightness == 64, "websocket pushes a zone dimmer set through the native API")
     await led.disconnect()
     task.cancel()
 

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package api
+package httpapi
 
 import (
 	"bytes"
@@ -54,7 +54,7 @@ func rowsDiffer(rows [][]uint8) bool {
 
 func TestEffectStripSprite(t *testing.T) {
 	f := newFixture(t, nil)
-	res, solid := f.sprite("/api/v1/effects/solid/strip.png")
+	res, solid := f.sprite("/api/v1/effects/solid/thumb.png")
 	if ct := res.Header.Get("Content-Type"); ct != "image/png" {
 		t.Fatalf("content type %q", ct)
 	}
@@ -67,7 +67,7 @@ func TestEffectStripSprite(t *testing.T) {
 	if solid[0][0] == 0 && solid[0][1] == 0 && solid[0][2] == 0 {
 		t.Error("Solid is lit at its default color")
 	}
-	_, breathe := f.sprite("/api/v1/effects/breathe/strip.png")
+	_, breathe := f.sprite("/api/v1/effects/breathe/thumb.png")
 	if !rowsDiffer(breathe) {
 		t.Error("Breathe changes from frame to frame")
 	}
@@ -77,7 +77,7 @@ func TestEffectStripSprite(t *testing.T) {
 	// The four palette effects differ from one another in their first frame.
 	seen := map[string]string{}
 	for _, id := range []string{"gradient", "sparkle", "noise", "burst"} {
-		_, rows := f.sprite("/api/v1/effects/" + id + "/strip.png")
+		_, rows := f.sprite("/api/v1/effects/" + id + "/thumb.png")
 		key := string(rows[0]) + string(rows[10])
 		if other, dup := seen[key]; dup {
 			t.Errorf("%s draws the same as %s", id, other)
@@ -88,19 +88,19 @@ func TestEffectStripSprite(t *testing.T) {
 
 func TestEffectStripCachesAndRejects(t *testing.T) {
 	f := newFixture(t, nil)
-	res, _ := f.sprite("/api/v1/effects/gradient/strip.png")
+	res, _ := f.sprite("/api/v1/effects/gradient/thumb.png")
 	tag := res.Header.Get("ETag")
 	if tag == "" {
 		t.Fatal("a sprite has an ETag")
 	}
-	req := httptest.NewRequest("GET", "/api/v1/effects/gradient/strip.png", nil)
+	req := httptest.NewRequest("GET", "/api/v1/effects/gradient/thumb.png", nil)
 	req.Header.Set("If-None-Match", tag)
 	rec := httptest.NewRecorder()
 	f.h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotModified {
 		t.Errorf("same tag: %d, want 304", rec.Code)
 	}
-	if code, _ := f.do("GET", "/api/v1/effects/no-such/strip.png", nil); code != http.StatusNotFound {
+	if code, _ := f.do("GET", "/api/v1/effects/no-such/thumb.png", nil); code != http.StatusNotFound {
 		t.Errorf("unknown effect: %d", code)
 	}
 }
@@ -108,14 +108,14 @@ func TestEffectStripCachesAndRejects(t *testing.T) {
 func TestPresetStripSprite(t *testing.T) {
 	f := newFixture(t, nil)
 	f.must(http.StatusCreated, "PUT", "/api/v1/presets/red-only?library=true", map[string]any{"name": "Red only", "effect": "solid", "params": map[string]any{"color": "#ff0000"}})
-	_, rows := f.sprite("/api/v1/presets/red-only/strip.png")
+	_, rows := f.sprite("/api/v1/presets/red-only/thumb.png")
 	if rows == nil {
 		t.Fatal("a saved preset has a sprite")
 	}
 	if r, g, b := rows[0][0], rows[0][1], rows[0][2]; r < 200 || g > 30 || b > 30 {
 		t.Errorf("the preset's own color shows: %d,%d,%d", r, g, b)
 	}
-	if code, _ := f.do("GET", "/api/v1/presets/no-such/strip.png", nil); code != http.StatusNotFound {
+	if code, _ := f.do("GET", "/api/v1/presets/no-such/thumb.png", nil); code != http.StatusNotFound {
 		t.Errorf("unknown preset: %d", code)
 	}
 }
@@ -142,7 +142,7 @@ func TestStripFitsTheLook(t *testing.T) {
 	}
 	for id, body := range looks {
 		f.must(http.StatusCreated, "PUT", "/api/v1/presets/"+id+"?library=true", body)
-		_, rows := f.sprite("/api/v1/presets/" + id + "/strip.png")
+		_, rows := f.sprite("/api/v1/presets/" + id + "/thumb.png")
 		if rows == nil {
 			t.Fatalf("%s: no sprite", id)
 		}
@@ -158,7 +158,7 @@ func TestStripFitsTheLook(t *testing.T) {
 		}
 	}
 	// The wide gradient's whole palette is on the strip: red, green and blue each lead somewhere.
-	_, grad := f.sprite("/api/v1/presets/grad-12/strip.png")
+	_, grad := f.sprite("/api/v1/presets/grad-12/thumb.png")
 	leads := map[int]bool{}
 	for i := 0; i+2 < len(grad[0]); i += 3 {
 		r, g, b := grad[0][i], grad[0][i+1], grad[0][i+2]
@@ -175,8 +175,8 @@ func TestStripFitsTheLook(t *testing.T) {
 		t.Errorf("a 12 m rainbow shows its whole palette, got %v", leads)
 	}
 	// The ten-meter chase is not drawn at a 2 m strip's pitch: fewer pixels are lit than in the one-meter chase's.
-	_, one := f.sprite("/api/v1/presets/chase-1/strip.png")
-	_, ten := f.sprite("/api/v1/presets/chase-10/strip.png")
+	_, one := f.sprite("/api/v1/presets/chase-1/thumb.png")
+	_, ten := f.sprite("/api/v1/presets/chase-10/thumb.png")
 	if litPixels(one[0]) <= litPixels(ten[0])-6 {
 		t.Errorf("the strip grows with the spacing: 1 m lit %d, 10 m lit %d", litPixels(one[0]), litPixels(ten[0]))
 	}
@@ -185,12 +185,12 @@ func TestStripFitsTheLook(t *testing.T) {
 func TestShowHasNoStripEndpoint(t *testing.T) {
 	f := newFixture(t, nil)
 	// A show has no strip, and the catalog says so, so the map never asks for one.
-	if code, _ := f.do("GET", "/api/v1/presets/evening/strip.png", nil); code != http.StatusNotFound {
+	if code, _ := f.do("GET", "/api/v1/presets/evening/thumb.png", nil); code != http.StatusNotFound {
 		t.Errorf("a show's strip: %d", code)
 	}
-	effects := f.must(http.StatusOK, "GET", "/api/v1/effects", nil)
+	site := f.must(http.StatusOK, "GET", "/api/v1/site", nil)
 	shows := map[string]bool{}
-	for _, e := range effects["effects"].([]any) {
+	for _, e := range site["effects"].([]any) {
 		m := e.(map[string]any)
 		shows[m["id"].(string)] = m["show"] == true
 	}
@@ -202,7 +202,7 @@ func TestShowHasNoStripEndpoint(t *testing.T) {
 func TestStripRestsOnALitFrame(t *testing.T) {
 	f := newFixture(t, nil)
 	// Breathe is dark at its trough: the resting row is not that frame.
-	_, breathe := f.sprite("/api/v1/effects/breathe/strip.png")
+	_, breathe := f.sprite("/api/v1/effects/breathe/thumb.png")
 	if lit := litPixels(breathe[strip.Rest]); lit < strip.Pixels/2 {
 		t.Errorf("Breathe rests on a frame with %d lit pixels", lit)
 	}
@@ -229,7 +229,7 @@ func litShare(rows [][]byte) float64 {
 func TestStripIsNeverSparse(t *testing.T) {
 	f := newFixture(t, nil)
 	for _, id := range []string{"solid", "bands", "gradient", "sparkle", "chase", "noise", "breathe", "burst"} {
-		_, rows := f.sprite("/api/v1/effects/" + id + "/strip.png")
+		_, rows := f.sprite("/api/v1/effects/" + id + "/thumb.png")
 		if share := litShare(rows); share < 0.08 {
 			t.Errorf("%s: %.1f%% of the sprite is lit, want at least 8%%", id, share*100)
 		}
@@ -240,7 +240,7 @@ func TestPresetStripUnknownEffectReturns404(t *testing.T) {
 	f := newFixture(t, nil)
 	cfg := f.app.Current().Config
 	cfg.Presets = append(cfg.Presets, config.Preset{ID: "broken-effect", Effect: "no-such-effect"})
-	if code, _ := f.do("GET", "/api/v1/presets/broken-effect/strip.png", nil); code != http.StatusNotFound {
+	if code, _ := f.do("GET", "/api/v1/presets/broken-effect/thumb.png", nil); code != http.StatusNotFound {
 		t.Errorf("preset with unknown effect: status %d, want 404", code)
 	}
 }

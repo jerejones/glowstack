@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package api
+package httpapi
 
 import (
 	"context"
@@ -14,7 +14,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 	"time"
 
@@ -65,7 +64,7 @@ runs:
 				}
 			}
 			var out *wire.Outputs
-			opts := app.Options{ConfigDir: dir, DataDir: t.TempDir(), Log: slog.New(slog.DiscardHandler)}
+			opts := app.Options{ConfigDir: dir, DataDir: t.TempDir(), Log: slog.New(slog.DiscardHandler), Effects: RegisterEffects}
 			if selection != "discard" {
 				opts.NewSink = func(a *app.App) (output.Sink, error) {
 					var err error
@@ -135,15 +134,7 @@ runs:
 					time.Sleep(5 * time.Millisecond)
 				}
 			}
-			listed := get("/api/v1/controllers")
-			health := listed["health"].(map[string]any)["controllers"].(map[string]any)
-			for _, entry := range listed["controllers"].([]any) {
-				c := entry.(map[string]any)
-				if !reflect.DeepEqual(c["health"], health[c["id"].(string)]) {
-					t.Errorf("controller health differs: %v", c)
-				}
-			}
-			if h := health["spare"].(map[string]any); h["reachable"] != nil || h["sending"] != false {
+			if h := readHealth()["spare"].(map[string]any); h["reachable"] != nil || h["sending"] != false {
 				t.Fatalf("unselected controller: %v", h)
 			}
 		})

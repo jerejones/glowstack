@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package api
+package httpapi
 
 import (
 	"bytes"
@@ -24,81 +24,84 @@ import (
 	"github.com/jerejones/glowstack/internal/output/ddp"
 )
 
-// Undo puts the live stack back exactly as it was before the marked change.
+// Each change made through the API is one undo step; undo puts the house
+// (layers and dimmers) back exactly as it was, and redo makes it again.
 func TestUndoRestoresTheStackExactly(t *testing.T) {
 	f := newFixture(t, nil)
-	f.must(http.StatusNotFound, "GET", "/api/v1/undo", nil)
-	f.must(http.StatusNotFound, "POST", "/api/v1/undo", map[string]any{"id": "x"})
+	f.must(http.StatusConflict, "POST", "/api/v1/undo", nil)
+	f.must(http.StatusConflict, "POST", "/api/v1/redo", nil)
 	f.push("porch", "#ff0000", map[string]any{"brightness": 0.4})
 	f.clock.Advance(time.Second)
 	f.push("shed", "#00ff00", map[string]any{"for": "1 h"})
 	f.clock.Advance(time.Second)
 	before := f.must(http.StatusOK, "GET", "/api/v1/layers", nil)
-	levels := f.must(http.StatusOK, "GET", "/api/v1/brightness", nil)
+	levels := f.must(http.StatusOK, "GET", "/api/v1/dimmers", nil)
 
-	// Mark, then "apply" a third look, edit one and remove another.
-	mark := f.must(http.StatusOK, "PUT", "/api/v1/undo", nil)
-	if mark["layers"].(float64) != 2 || mark["id"] == "" {
-		t.Fatalf("mark = %v", mark)
-	}
-	third := f.push("all", "#0000ff", nil)
-	ids := f.ids("/api/v1/layers")
+	// Apply a third look, edit one, remove another and dim the porch.
+	f.push("all", "#0000ff", nil)
 	first := before["layers"].([]any)[1].(map[string]any)["id"].(string)
 	second := before["layers"].([]any)[0].(map[string]any)["id"].(string)
 	f.must(http.StatusOK, "PATCH", "/api/v1/layers/"+first, map[string]any{"brightness": 0.9, "target": "shed"})
 	f.must(http.StatusNoContent, "DELETE", "/api/v1/layers/"+second, nil)
-	if got := f.must(http.StatusOK, "GET", "/api/v1/undo", nil); got["id"] != mark["id"] {
-		t.Errorf("GET undo = %v, want the mark %v", got, mark)
-	}
+	f.must(http.StatusOK, "PUT", "/api/v1/dimmers", map[string]any{"zones": map[string]any{"porch": 0.3}})
+	changed := f.must(http.StatusOK, "GET", "/api/v1/layers", nil)
 	f.clock.Advance(3 * time.Second)
 
-	out := f.must(http.StatusOK, "POST", "/api/v1/undo", map[string]any{"id": mark["id"]})
+	var out map[string]any
+	for range 4 {
+		out = f.must(http.StatusOK, "POST", "/api/v1/undo", nil)
+	}
 	if w := out["warnings"].([]any); len(w) != 0 {
 		t.Errorf("warnings: %v", w)
 	}
-	after := f.must(http.StatusOK, "GET", "/api/v1/layers", nil)
-	if !reflect.DeepEqual(before, after) {
-		t.Errorf("the stack after undo differs from the stack before the change\nbefore: %v\nafter:  %v (ids while changed: %s, third %s)", before, after, ids, third)
+	if u := out["undo"].(map[string]any); u["can_undo"] != true || u["can_redo"] != true {
+		t.Errorf("undo state after four undos: %v", u)
 	}
-	// Zone and master brightness are not part of undo.
-	if got := f.must(http.StatusOK, "GET", "/api/v1/brightness", nil); !reflect.DeepEqual(levels, got) {
-		t.Errorf("undo changed brightness: %v, was %v", got, levels)
+	if after := f.must(http.StatusOK, "GET", "/api/v1/layers", nil); !reflect.DeepEqual(before, after) {
+		t.Errorf("the stack after undo differs from the stack before the changes\nbefore: %v\nafter:  %v", before, after)
 	}
-	// One level, used once.
-	f.must(http.StatusNotFound, "POST", "/api/v1/undo", map[string]any{"id": mark["id"]})
-	f.must(http.StatusNotFound, "GET", "/api/v1/undo", nil)
+	got := f.must(http.StatusOK, "GET", "/api/v1/dimmers", nil)
+	if !reflect.DeepEqual(levels["zones"], got["zones"]) || levels["master"] != got["master"] {
+		t.Errorf("dimmers after undo: %v, were %v", got, levels)
+	}
+	for range 3 {
+		f.must(http.StatusOK, "POST", "/api/v1/redo", nil)
+	}
+	if again := f.must(http.StatusOK, "GET", "/api/v1/layers", nil); !reflect.DeepEqual(changed["layers"], again["layers"]) {
+		t.Errorf("redo: %v, want %v", again, changed)
+	}
+	// A new change drops what is left to redo.
+	f.push("porch", "#ffffff", nil)
+	f.must(http.StatusConflict, "POST", "/api/v1/redo", nil)
 }
 
-// After a second apply the first is no longer undoable.
-func TestUndoIsOneLevel(t *testing.T) {
+// Writes with the same drag_id one after another are one undo step.
+func TestUndoCollapsesADrag(t *testing.T) {
 	f := newFixture(t, nil)
-	f.push("porch", "#ff0000", nil)
-	one := f.must(http.StatusOK, "PUT", "/api/v1/undo", nil)
-	f.push("shed", "#00ff00", nil)
-	afterFirst := f.must(http.StatusOK, "GET", "/api/v1/layers", nil)
-	two := f.must(http.StatusOK, "PUT", "/api/v1/undo", nil)
-	f.push("all", "#0000ff", nil)
-	if code, _ := f.do("POST", "/api/v1/undo", map[string]any{"id": one["id"]}); code != http.StatusConflict {
-		t.Errorf("undoing the first apply after a second: status %d, want 409", code)
+	id := f.push("porch", "#ff0000", nil)
+	before := f.must(http.StatusOK, "GET", "/api/v1/layers", nil)
+	for _, b := range []float64{0.2, 0.4, 0.6} {
+		f.must(http.StatusOK, "PATCH", "/api/v1/layers/"+id, map[string]any{"brightness": b, "drag_id": "d1"})
 	}
-	// The refused request changed nothing, and the second is still undoable.
-	if n := len(f.must(http.StatusOK, "GET", "/api/v1/layers", nil)["layers"].([]any)); n != 3 {
-		t.Errorf("%d layers after a refused undo, want 3", n)
+	for _, m := range []float64{0.2, 0.4} {
+		f.must(http.StatusOK, "PUT", "/api/v1/dimmers", map[string]any{"master": m, "drag_id": "d2"})
 	}
-	f.must(http.StatusOK, "POST", "/api/v1/undo", map[string]any{"id": two["id"]})
-	if got := f.must(http.StatusOK, "GET", "/api/v1/layers", nil); !reflect.DeepEqual(afterFirst, got) {
-		t.Errorf("undoing the second apply: %v, want %v", got, afterFirst)
+	f.must(http.StatusOK, "POST", "/api/v1/undo", nil)
+	if m := f.must(http.StatusOK, "GET", "/api/v1/dimmers", nil)["master"]; m != 1.0 {
+		t.Errorf("master after undoing the drag: %v, want 1", m)
 	}
-	f.must(http.StatusBadRequest, "POST", "/api/v1/undo", map[string]any{})
+	f.must(http.StatusOK, "POST", "/api/v1/undo", nil)
+	if after := f.must(http.StatusOK, "GET", "/api/v1/layers", nil); !reflect.DeepEqual(before, after) {
+		t.Errorf("after undoing the drag: %v, want %v", after, before)
+	}
 }
 
-// An undo point taken with nothing on the lights restores an empty stack,
-// and a layer that stayed live through the change does not fade in again.
+// Undoing the only look restores an empty stack, and a layer that stayed
+// live through the change does not fade in again.
 func TestUndoToEmptyAndWithoutABlink(t *testing.T) {
 	f := newFixture(t, nil)
-	mark := f.must(http.StatusOK, "PUT", "/api/v1/undo", nil)
 	f.push("porch", "#ff0000", nil)
-	f.must(http.StatusOK, "POST", "/api/v1/undo", map[string]any{"id": mark["id"]})
+	f.must(http.StatusOK, "POST", "/api/v1/undo", nil)
 	if n := len(f.must(http.StatusOK, "GET", "/api/v1/layers", nil)["layers"].([]any)); n != 0 {
 		t.Fatalf("%d layers after undoing to an empty stack", n)
 	}
@@ -110,10 +113,9 @@ func TestUndoToEmptyAndWithoutABlink(t *testing.T) {
 		"params": map[string]any{"color": "#ff0000"}, "fade_in": "10 s", "fade_out": "0s"})
 	f.render(20 * time.Second)
 	f.expect(f.porch, "100", "the porch, faded in")
-	mark = f.must(http.StatusOK, "PUT", "/api/v1/undo", nil)
 	f.push("shed", "#00ff00", nil)
 	f.render(time.Second)
-	f.must(http.StatusOK, "POST", "/api/v1/undo", map[string]any{"id": mark["id"]})
+	f.must(http.StatusOK, "POST", "/api/v1/undo", nil)
 	f.render(100 * time.Millisecond)
 	f.expect(f.porch, "100", "the porch right after undo: it never left, so it does not fade in again")
 	f.expect(f.shed, "000", "the shed after undo")
@@ -187,7 +189,7 @@ func TestUndoNeverSendsAPowerCommand(t *testing.T) {
 	mc := clock.NewManual(t0)
 	sent := &lastSent{last: map[string][]byte{}}
 	a, err := app.New(app.Options{
-		ConfigDir: copyDir(t, exampleDir+"/config"), Clock: mc, Log: slog.New(slog.DiscardHandler),
+		ConfigDir: copyDir(t, exampleDir+"/config"), Clock: mc, Log: slog.New(slog.DiscardHandler), Effects: RegisterEffects,
 		NewSink: func(a *app.App) (output.Sink, error) {
 			sent.Sink = ddp.New([]ddp.Target{{ID: "shed", Addr: shedAddr}, {ID: "yard", Addr: yardAddr}}, ddp.Options{})
 			return sent, nil
@@ -251,11 +253,10 @@ func TestUndoNeverSendsAPowerCommand(t *testing.T) {
 	before := f.must(http.StatusOK, "GET", "/api/v1/layers", nil)
 
 	// Apply a third over everything, then undo it.
-	mark := f.must(http.StatusOK, "PUT", "/api/v1/undo", nil)
 	f.push("all", "#0000ff", nil)
 	frame()
 	shows(t, yard, "the porch in blue", blue)
-	f.must(http.StatusOK, "POST", "/api/v1/undo", map[string]any{"id": mark["id"]})
+	f.must(http.StatusOK, "POST", "/api/v1/undo", nil)
 	settle()
 	if got := shows(t, yard, "the porch in red again", red); !same(got, yardBefore) {
 		t.Error("yard: the frame after undo differs from the frame before the apply")
@@ -270,10 +271,9 @@ func TestUndoNeverSendsAPowerCommand(t *testing.T) {
 	// Undo to an empty stack: dark frames, still no power command.
 	f.must(http.StatusOK, "DELETE", "/api/v1/layers", nil)
 	frame()
-	mark = f.must(http.StatusOK, "PUT", "/api/v1/undo", nil)
 	f.push("porch", "#ff0000", nil)
 	frame()
-	f.must(http.StatusOK, "POST", "/api/v1/undo", map[string]any{"id": mark["id"]})
+	f.must(http.StatusOK, "POST", "/api/v1/undo", nil)
 	frame()
 	shows(t, yard, "dark after undoing to an empty stack", func(b []byte) bool { return len(b) > 0 && !lit(b) })
 

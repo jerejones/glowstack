@@ -5,7 +5,7 @@
 // Command glowstack loads an installation's config and data folders,
 // solves the layout, prints a summary and runs the frame loop, sending
 // frames to the controllers over DDP and serving the control API
-// (/api/v1/, with calibration mode under /api/v1/calibration) and the web
+// (/api/v1/, internal/httpapi, calibration included) and the web
 // UI at / with its API under /api/ui/v1/ (internal/uiapi) on --http.
 //
 // Each zone with a `device:` block is also a WLED device for Home
@@ -41,17 +41,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/calibrate"
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/ctl"
-	"github.com/jerejones/glowstack/internal/effects"
+	"github.com/jerejones/glowstack/internal/httpapi"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/output/wire"
-	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/uiapi"
 	"github.com/jerejones/glowstack/internal/wled"
 )
@@ -110,9 +108,7 @@ func main() {
 		testClock = clock.NewSettable(at)
 		opts.Clock = testClock
 	}
-	opts.Effects = func(r *render.Registry) error {
-		return errors.Join(effects.Register(r), calibrate.Register(r))
-	}
+	opts.Effects = httpapi.RegisterEffects
 	opts.NewSink = func(a *app.App) (output.Sink, error) {
 		if *check {
 			return nil, nil
@@ -128,7 +124,7 @@ func main() {
 		return out.Run(ctx)
 	})
 	page := uiapi.Mount(uiapi.Options{Practice: *outputs == "none", NoSampling: &noSampling})
-	opts.Services = append(opts.Services, httpserver.New(*httpAddr, api.Mount, calibrate.Mount, page).Service(), app.RunSchedule)
+	opts.Services = append(opts.Services, httpserver.New(*httpAddr, httpapi.Mount, page).Service(), app.RunSchedule)
 	if *wledBind != "off" {
 		opts.Services = append(opts.Services, wled.New(wled.Options{Bind: *wledBind, MDNS: *mdnsOn}).Service())
 	}

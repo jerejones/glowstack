@@ -13,8 +13,6 @@ package ctl
 
 import (
 	"bytes"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -47,10 +45,11 @@ commands:
                                           change a layer in place (k= removes)
   rm <id>...                              remove layers (they fade out)
   rm --all [--owner O]                    remove every layer (or one owner's)
-  bri [value]                             show or set master brightness
-  bri <zone> <value>                      set a zone's brightness
+  bri [value]                             show or set the master dimmer
+  bri <zone> <value>                      set a zone's dimmer
+  undo | redo                             take back (or make again) the last change
   effects [id]                            list effects, or one effect's parameters
-  presets | palettes | areas | zones | mappings | controllers
+  presets | palettes | zones | travels | controllers | strips
   save-preset <id> <effect> [--name N] [k=v ...]
   save-preset <id> --from-layer L [--name N] [k=v ...]
                                           save a preset (library.yaml);
@@ -59,12 +58,6 @@ commands:
   status                                  frame rate, layout solve, health
   reload                                  re-read the config folder
   cal [command]                           calibration mode; "cal help" lists its commands
-  do [--id ID] [--boot B] <command> [k=v ...]
-                                          one of the web UI's commands (look.change,
-                                          dimmer.set, …), with no session, an id and the
-                                          server's boot (fetched once per run). To send
-                                          it again safely, give the same --id and the
-                                          same --boot; with a new boot it runs again
 
 Special keys for push and edit: target=, effect=, preset=, for=10s,
 until=23:00 (or RFC 3339), and the common layer parameters (blend=,
@@ -219,11 +212,16 @@ func (c *client) run(cmd string, args []string) error {
 		return c.edit(args)
 	case "rm", "remove":
 		return c.remove(args)
-	case "bri", "brightness":
+	case "bri", "brightness", "dimmers":
 		return c.brightness(args)
+	case "undo", "redo":
+		if len(args) > 0 {
+			return usagef("%s takes no arguments", cmd)
+		}
+		return c.undo(cmd)
 	case "effects":
 		return c.effects(args)
-	case "presets", "palettes", "areas", "zones", "mappings", "controllers":
+	case "presets", "palettes", "zones", "travels", "controllers", "strips":
 		if len(args) > 0 {
 			return usagef("%s takes no arguments", cmd)
 		}
@@ -238,8 +236,6 @@ func (c *client) run(cmd string, args []string) error {
 		return c.reload()
 	case "cal", "calibrate":
 		return c.calibrate(args)
-	case "do":
-		return c.do(args)
 	case "help":
 		fmt.Fprint(c.out, usage)
 		return nil
@@ -349,7 +345,7 @@ func parseValue(s string) any {
 
 // topLevel are k=v keys that go at the top of a push or edit body rather
 // than into params.
-var topLevel = map[string]bool{"target": true, "effect": true, "preset": true, "use": true, "for": true, "until": true, "owner": true}
+var topLevel = map[string]bool{"target": true, "targets": true, "effect": true, "preset": true, "use": true, "for": true, "until": true, "owner": true}
 
 // body builds a push or edit body from k=v arguments. In an edit an empty
 // value is null (remove the override).
@@ -550,9 +546,9 @@ func (c *client) brightness(args []string) error {
 	var raw []byte
 	var err error
 	if body == nil {
-		raw, err = c.call("GET", "brightness", nil, &b)
+		raw, err = c.call("GET", "dimmers", nil, &b)
 	} else {
-		raw, err = c.call("PUT", "brightness", body, &b)
+		raw, err = c.call("PUT", "dimmers", body, &b)
 	}
 	if err != nil {
 		return err
@@ -566,6 +562,26 @@ func (c *client) brightness(args []string) error {
 		sort.Strings(zones)
 		for _, z := range zones {
 			fmt.Fprintf(c.out, "zone %s %s\n", z, percent(b.Zones[z]))
+		}
+	})
+	return nil
+}
+
+// undo sends POST undo or redo.
+func (c *client) undo(cmd string) error {
+	var r struct {
+		Layers   []layer  `json:"layers"`
+		Warnings []string `json:"warnings"`
+	}
+	raw, err := c.call("POST", cmd, map[string]any{}, &r)
+	if err != nil {
+		return err
+	}
+	c.show(raw, func() {
+		done := map[string]string{"undo": "undone", "redo": "redone"}[cmd]
+		fmt.Fprintf(c.out, "%s: %d layers\n", done, len(r.Layers))
+		for _, w := range r.Warnings {
+			fmt.Fprintf(c.out, "warning: %s\n", w)
 		}
 	})
 	return nil
@@ -597,11 +613,22 @@ func (c *client) effects(args []string) error {
 	if len(args) > 1 {
 		return usagef("want at most one effect id")
 	}
+	var site struct {
+		Effects []effect `json:"effects"`
+		Common  []param  `json:"common"`
+	}
+	raw, err := c.call("GET", "site", nil, &site)
+	if err != nil {
+		return err
+	}
 	if len(args) == 1 {
-		var e effect
-		raw, err := c.call("GET", "effects/"+url.PathEscape(args[0]), nil, &e)
-		if err != nil {
-			return err
+		i := slices.IndexFunc(site.Effects, func(e effect) bool { return e.ID == args[0] })
+		if i < 0 {
+			return fmt.Errorf("no effect %q", args[0])
+		}
+		e := site.Effects[i]
+		if c.json {
+			raw, _ = json.MarshalIndent(e, "", "  ")
 		}
 		c.show(raw, func() {
 			coords := strings.Join(e.Coords, ",")
@@ -620,14 +647,10 @@ func (c *client) effects(args []string) error {
 		})
 		return nil
 	}
-	var reply struct {
-		Effects []effect `json:"effects"`
-		Common  []param  `json:"common"`
+	if c.json {
+		raw, _ = json.MarshalIndent(map[string]any{"effects": site.Effects, "common": site.Common}, "", "  ")
 	}
-	raw, err := c.call("GET", "effects", nil, &reply)
-	if err != nil {
-		return err
-	}
+	reply := site
 	c.show(raw, func() {
 		tw := c.table()
 		fmt.Fprintln(tw, "ID\tNAME\tWLED\tPARAMS")
@@ -670,14 +693,19 @@ func writeParams(tw io.Writer, ps []param, indent string) {
 	}
 }
 
+// catalog lists the presets (GET presets) or one of the site's lists
+// (GET site).
 func (c *client) catalog(what string) error {
+	path := "site"
+	if what == "presets" {
+		path = "presets"
+	}
 	var reply map[string]json.RawMessage
-	raw, err := c.call("GET", what, nil, &reply)
-	if err != nil {
+	if _, err := c.call("GET", path, nil, &reply); err != nil {
 		return err
 	}
 	if c.json {
-		c.show(raw, nil)
+		c.show(reply[what], nil)
 		return nil
 	}
 	var rows []map[string]any
@@ -689,10 +717,10 @@ func (c *client) catalog(what string) error {
 	cols := map[string][]string{
 		"presets":     {"id", "effect", "name", "source", "params"},
 		"palettes":    {"id", "name", "wled", "interpolate", "stops"},
-		"areas":       {"id", "pixels", "runs", "zones"},
-		"zones":       {"id", "area", "name", "mapping", "brightness", "segments"},
-		"mappings":    {"id", "kind", "summary"},
-		"controllers": {"id", "host", "port", "pixels", "channels", "base"},
+		"zones":       {"id", "name", "lights", "dimmer", "includes"},
+		"travels":     {"id", "kind", "saved", "summary"},
+		"controllers": {"id", "name", "host", "lights", "outputs", "base"},
+		"strips":      {"id", "name", "controller", "lights", "length_m"},
 	}[what]
 	fmt.Fprintln(tw, strings.ToUpper(strings.Join(cols, "\t")))
 	for _, r := range rows {
@@ -702,9 +730,9 @@ func (c *client) catalog(what string) error {
 		}
 		fmt.Fprintln(tw, strings.Join(cells, "\t"))
 	}
-	if what == "mappings" {
+	if what == "travels" {
 		var def string
-		json.Unmarshal(reply["default"], &def)
+		json.Unmarshal(reply["default_travel"], &def)
 		tw.Flush()
 		fmt.Fprintf(c.out, "\ndefault: %s\n", def)
 	}
@@ -739,7 +767,17 @@ func cell(col string, v any) string {
 		var parts []string
 		for _, x := range v {
 			if m, ok := x.(map[string]any); ok {
-				parts = append(parts, fmt.Sprint(m["area"]))
+				// A zone part: a strip (from/to a corner) or a zone.
+				part := fmt.Sprint(m["zone"])
+				if m["strip"] != nil {
+					part = fmt.Sprint(m["strip"])
+					from, _ := m["from"].(string)
+					to, _ := m["to"].(string)
+					if from != "" || to != "" {
+						part += "[" + from + ".." + to + "]"
+					}
+				}
+				parts = append(parts, part)
 			} else {
 				parts = append(parts, fmt.Sprint(x))
 			}
@@ -759,13 +797,13 @@ func (c *client) status() error {
 		MaxFrameMS  float64    `json:"max_frame_ms"`
 		LateFrames  uint64     `json:"late_frames"`
 		Layers      int        `json:"layers"`
-		Brightness  brightness `json:"brightness"`
+		Dimmers     brightness `json:"dimmers"`
 		Solve       struct {
-			Pixels      int `json:"pixels"`
+			Lights      int `json:"lights"`
 			Controllers int `json:"controllers"`
-			Areas       int `json:"areas"`
 			Zones       int `json:"zones"`
-			Mappings    int `json:"mappings"`
+			Dimmers     int `json:"dimmers"`
+			Travels     int `json:"travels"`
 			Anchors     struct {
 				Measured  int `json:"measured"`
 				Estimated int `json:"estimated"`
@@ -783,10 +821,10 @@ func (c *client) status() error {
 		w := c.out
 		fmt.Fprintf(w, "up %s, %d frames, %.1f fps (target %.0f), frame %.2f ms (max %.2f), %d late\n",
 			s.Uptime, s.Frames, s.MeasuredFPS, s.FPS, s.FrameMS, s.MaxFrameMS, s.LateFrames)
-		fmt.Fprintf(w, "layers %d, master %s\n", s.Layers, percent(s.Brightness.Master))
+		fmt.Fprintf(w, "layers %d, master %s\n", s.Layers, percent(s.Dimmers.Master))
 		v := s.Solve
-		fmt.Fprintf(w, "%d pixels, %d controllers, %d areas, %d zones, %d mappings; anchors %d measured, %d estimated\n",
-			v.Pixels, v.Controllers, v.Areas, v.Zones, v.Mappings, v.Anchors.Measured, v.Anchors.Estimated)
+		fmt.Fprintf(w, "%d lights, %d controllers, %d zones (%d dimmed), %d travels; anchors %d measured, %d estimated\n",
+			v.Lights, v.Controllers, v.Zones, v.Dimmers, v.Travels, v.Anchors.Measured, v.Anchors.Estimated)
 		if s.ConfigGen > 0 {
 			fmt.Fprintf(w, "config reloaded %d times\n", s.ConfigGen)
 		}
@@ -989,74 +1027,5 @@ func (c *client) removePreset(args []string) error {
 			fmt.Fprintf(c.out, "dropped layers that no longer validate: %s\n", strings.Join(reply.Dropped, "; "))
 		}
 	})
-	return nil
-}
-
-// do sends one of the web UI's commands, POST /api/ui/v1/do/COMMAND, with
-// no session: the server records it as the command line's, with no undo.
-// It carries the server's boot (fetched once, here, unless --boot gives
-// it), so an id that ran before a restart is refused after it, and an id
-// (--id, or a new one), so sending it again within one start does it once.
-func (c *client) do(args []string) error {
-	fs := flag.NewFlagSet("do", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	id := fs.String("id", "", "the command's id")
-	boot := fs.String("boot", "", "the server start it is for (default: the server's now)")
-	rest, err := parseInterspersed(fs, args)
-	if err != nil {
-		return usagef("do: %v", err)
-	}
-	if len(rest) < 1 {
-		return usagef("do needs a command: look.change, look.take_off, quick_light, dimmer.set or dimmer.raise")
-	}
-	body := map[string]any{}
-	for _, kv := range rest[1:] {
-		k, v, ok := strings.Cut(kv, "=")
-		if !ok || k == "" {
-			return usagef("do: %q is not key=value", kv)
-		}
-		body[k] = parseValue(v)
-	}
-	// The UI API is beside the control API.
-	ui := *c
-	ui.base = strings.TrimSuffix(c.base, "api/v1/") + "api/ui/v1/"
-	if *boot == "" {
-		var info struct {
-			Boot string `json:"boot"`
-		}
-		if _, err := ui.call("GET", "server", nil, &info); err != nil {
-			return err
-		}
-		*boot = info.Boot
-	}
-	if *id == "" {
-		b := make([]byte, 16)
-		_, _ = rand.Read(b)
-		*id = hex.EncodeToString(b)
-	}
-	body["boot"], body["id"] = *boot, *id
-	var reply struct {
-		Text string `json:"text"`
-	}
-	raw, err := ui.call("POST", "do/"+url.PathEscape(rest[0]), body, &reply)
-	var ae *apiError
-	if errors.As(err, &ae) {
-		var refused struct {
-			Error struct {
-				Code, Text, Fix string
-			} `json:"error"`
-		}
-		if json.Unmarshal([]byte(ae.Message), &refused) == nil && refused.Error.Text != "" {
-			msg := refused.Error.Text + " (" + refused.Error.Code + ")"
-			if refused.Error.Fix != "" {
-				msg += " " + refused.Error.Fix
-			}
-			return errors.New(msg)
-		}
-	}
-	if err != nil {
-		return err
-	}
-	c.show(raw, func() { fmt.Fprintln(c.out, reply.Text) })
 	return nil
 }

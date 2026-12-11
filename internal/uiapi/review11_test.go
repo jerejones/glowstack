@@ -40,8 +40,7 @@ func TestAReorderNeverGivesAnAbsentLooksKey(t *testing.T) {
 			req.Group = "G"
 			r.send("look.take_off", req, map[string]any{"look": ids[n]}).must(t)
 		}
-		var mark struct{ ID string }
-		r.do("PUT", r.url+"/api/v1/undo", nil, &mark)
+		restore := r.bookmark()
 		if code := r.do("DELETE", r.url+"/api/v1/layers/"+ids[1], nil, nil); code/100 != 2 {
 			t.Fatalf("delete: %d", code)
 		}
@@ -49,9 +48,7 @@ func TestAReorderNeverGivesAnAbsentLooksKey(t *testing.T) {
 		if code := r.do("POST", r.url+"/api/v1/layers", map[string]any{"id": ids[1], "target": "porch", "effect": "solid", "params": map[string]any{"color": "#0000ff"}}, nil); code/100 != 2 {
 			t.Fatalf("the id was not free to put on again: %d", code)
 		}
-		if code := r.do("POST", r.url+"/api/v1/undo", map[string]any{"id": mark.ID}, nil); code != 200 {
-			t.Fatalf("restore: %d", code)
-		}
+		restore()
 		a.do("undo", "", nil).refused(t, "needs_confirm") // the API reordered while A's looks were off
 		req := a.req("")
 		req.Confirm = true

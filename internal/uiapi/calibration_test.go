@@ -147,7 +147,7 @@ func TestCalibrationStepsAreTheSessions(t *testing.T) {
 		Target *calibrate.Target `json:"target"`
 		Undo   string            `json:"undo"`
 	}
-	r.do("GET", r.url+calibrate.Prefix, nil, &old)
+	r.do("GET", r.url+"/api/v1/calibration", nil, &old)
 	if old.Undo == "" {
 		t.Errorf("the old API doesn't see the session's undo")
 	}

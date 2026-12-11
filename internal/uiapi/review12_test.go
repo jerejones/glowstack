@@ -32,10 +32,9 @@ func TestAGroupKeepsItsTakeOffAfterARestore(t *testing.T) {
 		req.Group = "G"
 		r.send(name, req, fields).must(t)
 	}
-	var mark struct{ ID string }
-	r.do("PUT", r.url+"/api/v1/undo", nil, &mark)
+	restore := r.bookmark()
 	inG("look.take_off", map[string]any{"look": id})
-	r.do("POST", r.url+"/api/v1/undo", map[string]any{"id": mark.ID}, nil)
+	restore()
 	inG("look.change", map[string]any{"look": id, "settings": map[string]any{"brightness": 0.5}})
 	b.do("look.take_off", "", map[string]any{"look": id}).must(t)
 	a.do("undo", "", nil).refused(t, "needs_confirm")

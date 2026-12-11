@@ -439,3 +439,11 @@ func TestWriteRefusalStatusCodes(t *testing.T) {
 		}
 	}
 }
+
+// bookmark keeps the live stack, and the function it returns puts it back
+// as the command line or a script would (journal.API), the way the old
+// API's undo point did.
+func (r *rig) bookmark() func() {
+	layers := r.a.Stack.Snapshot()
+	return func() { r.a.Stack.Reinstate(journal.API, layers) }
+}

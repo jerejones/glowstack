@@ -18,13 +18,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/calibrate"
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/fakewled"
+	"github.com/jerejones/glowstack/internal/httpapi"
 	"github.com/jerejones/glowstack/internal/httpserver"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/output/wire"
@@ -111,16 +111,18 @@ func TestEndToEndWithFakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	srv := httpserver.New("", api.Mount, calibrate.Mount)
+	srv := httpserver.New("", httpapi.Mount)
 	if err := srv.Mount(a); err != nil {
 		t.Fatal(err)
 	}
 	h := srv.Handler()
-	call := func(path string, body any) calibrate.State {
+	call := func(path string, body map[string]any) calibrate.State {
 		t.Helper()
 		method := http.MethodPost
 		if body == nil {
 			method = http.MethodGet
+		} else {
+			body["wide"] = true // glowctl's mode: a confirm stays put
 		}
 		raw, _ := json.Marshal(body)
 		rec := httptest.NewRecorder()
@@ -156,7 +158,7 @@ func TestEndToEndWithFakes(t *testing.T) {
 	}
 	rgbw := func(f []byte, i int) [4]byte { return [4]byte(f[i*4 : i*4+4]) }
 
-	st := call(calibrate.Prefix+"/start", map[string]any{
+	st := call("/api/v1/calibration/start", map[string]any{
 		"target": map[string]any{"kind": "anchor", "run": "shed-eave", "node": "shed-eave-mid"}})
 	est := st.Cursors[0].Index
 	if len(st.Controllers) != 1 || st.Controllers[0].ID != "shed" || st.Controllers[0].Sending == nil || !*st.Controllers[0].Sending {
@@ -176,8 +178,8 @@ func TestEndToEndWithFakes(t *testing.T) {
 		t.Errorf("tower pixel shed:550 = %v, want dark (no house layers)", got)
 	}
 
-	call(calibrate.Prefix+"/nudge", map[string]any{"by": 10})
-	st = call(calibrate.Prefix+"/nudge", map[string]any{"by": -1})
+	call("/api/v1/calibration/nudge", map[string]any{"by": 10})
+	st = call("/api/v1/calibration/nudge", map[string]any{"by": -1})
 	if st.Cursors[0].Index != est+9 {
 		t.Fatalf("cursor = %d, want %d", st.Cursors[0].Index, est+9)
 	}
@@ -185,7 +187,7 @@ func TestEndToEndWithFakes(t *testing.T) {
 	if got := rgbw(f, est+9); got != [4]byte{255, 255, 255, 0} {
 		t.Errorf("nudged pixel shed:%d = %v, want white", est+9, got)
 	}
-	st = call(calibrate.Prefix+"/confirm", map[string]any{})
+	st = call("/api/v1/calibration/confirm", map[string]any{})
 	if st.Cursors[0].Source != "measured" || st.Measured != 3 {
 		t.Errorf("after confirm: %+v, %d measured", st.Cursors[0], st.Measured)
 	}
@@ -200,7 +202,7 @@ func TestEndToEndWithFakes(t *testing.T) {
 		t.Errorf("status: %d", rec.Code)
 	}
 
-	call(calibrate.Prefix+"/end", map[string]any{})
+	call("/api/v1/calibration/stop", map[string]any{})
 	f = frame()
 	if got := rgbw(f, est+9); got != [4]byte{} {
 		t.Errorf("after end shed:%d = %v, want dark again", est+9, got)

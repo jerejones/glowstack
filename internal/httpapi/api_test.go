@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package api
+package httpapi
 
 import (
 	"bytes"
@@ -87,7 +87,7 @@ func newFixture(t *testing.T, edit func(dir string)) *fixture {
 // start (re)creates the App on the fixture's folders, as after a restart.
 func (f *fixture) start() {
 	f.t.Helper()
-	a, err := app.New(app.Options{ConfigDir: f.config, DataDir: f.data, Clock: f.clock, Log: slog.New(slog.DiscardHandler)})
+	a, err := app.New(app.Options{ConfigDir: f.config, DataDir: f.data, Clock: f.clock, Log: slog.New(slog.DiscardHandler), Effects: RegisterEffects})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestPersistence(t *testing.T) {
 	f := newFixture(t, nil)
 	a := f.push("everything", "#ff0000", nil)
 	b := f.push("porch", "#00ff00", map[string]any{"owner": "cli"})
-	f.must(http.StatusOK, "PUT", "/api/v1/brightness", map[string]any{"master": 0.5, "zones": map[string]any{"porch": "25%"}})
+	f.must(http.StatusOK, "PUT", "/api/v1/dimmers", map[string]any{"master": 0.5, "zones": map[string]any{"porch": "25%"}})
 
 	f.restart() // boot: restore
 	if got := f.ids("/api/v1/layers"); got != b+","+a {
@@ -301,7 +301,7 @@ func TestPersistence(t *testing.T) {
 	if l := f.must(http.StatusOK, "GET", "/api/v1/layers/"+b, nil); l["owner"] != "cli" {
 		t.Errorf("restored layer %v", l)
 	}
-	bri := f.must(http.StatusOK, "GET", "/api/v1/brightness", nil)
+	bri := f.must(http.StatusOK, "GET", "/api/v1/dimmers", nil)
 	if bri["master"] != 0.5 || bri["zones"].(map[string]any)["porch"] != 0.25 {
 		t.Errorf("restored brightness %v", bri)
 	}
@@ -341,7 +341,7 @@ func TestValidation(t *testing.T) {
 		status int
 		want   string
 	}{
-		{map[string]any{"target": "nowhere", "effect": "solid"}, 400, `no area "nowhere" (areas: `},
+		{map[string]any{"target": "nowhere", "effect": "solid"}, 400, `no zone "nowhere" (zones: `},
 		{map[string]any{"target": "porch", "effect": "glitterz"}, 400, `no effect "glitterz" (effects: "solid"`},
 		{map[string]any{"target": "porch", "preset": "nope"}, 400, `no preset "nope" (presets: "slow-crawl", "glitter", "warm-white"`},
 		{map[string]any{"target": "porch", "use": "nope"}, 400, `no effect or preset "nope"`},
@@ -437,65 +437,58 @@ func TestClearAndOwners(t *testing.T) {
 
 func TestCatalog(t *testing.T) {
 	f := newFixture(t, nil)
-	effects := f.must(http.StatusOK, "GET", "/api/v1/effects", nil)
+	site := f.must(http.StatusOK, "GET", "/api/v1/site", nil)
 	var solid map[string]any
-	for _, e := range effects["effects"].([]any) {
+	for _, e := range site["effects"].([]any) {
 		if e.(map[string]any)["id"] == "solid" {
 			solid = e.(map[string]any)
 		}
 	}
 	if solid == nil || solid["params"].([]any)[0].(map[string]any)["type"] != "color" {
-		t.Errorf("effects: %v", effects)
+		t.Errorf("effects: %v", site["effects"])
 	}
-	if len(effects["common"].([]any)) != len(render.CommonParams) {
-		t.Errorf("common params %v", effects["common"])
+	if len(site["common"].([]any)) != len(render.CommonParams) {
+		t.Errorf("common params %v", site["common"])
 	}
-	f.must(http.StatusOK, "GET", "/api/v1/effects/solid", nil)
-	f.must(http.StatusNotFound, "GET", "/api/v1/effects/nope", nil)
-
-	if p := f.must(http.StatusOK, "GET", "/api/v1/presets", nil)["presets"].([]any); len(p) < 2 || p[0].(map[string]any)["id"] != "slow-crawl" {
-		t.Errorf("presets %v", p)
+	if len(site["palettes"].([]any)) == 0 {
+		t.Errorf("palettes %v", site["palettes"])
 	}
-	if p := f.must(http.StatusOK, "GET", "/api/v1/palettes", nil)["palettes"].([]any); len(p) == 0 {
-		t.Errorf("palettes %v", p)
+	if site["default_travel"] != "front-sweep" || len(site["travels"].([]any)) < 5 {
+		t.Errorf("travels %v, default %v", site["travels"], site["default_travel"])
 	}
-	areas := f.must(http.StatusOK, "GET", "/api/v1/areas", nil)["areas"].([]any)
-	found := false
-	for _, a := range areas {
-		a := a.(map[string]any)
-		if a["id"] == "porch" {
-			found = true
-			if a["pixels"].(float64) == 0 || len(a["zones"].([]any)) != 1 || a["runs"].([]any)[0] != "porch" {
-				t.Errorf("porch area %v", a)
+	zones := site["zones"].([]any)
+	dimmable := 0
+	for _, z := range zones {
+		z := z.(map[string]any)
+		if z["dimmer"] == true {
+			dimmable++
+			if z["lights"].(float64) == 0 {
+				t.Errorf("zone %v has no lights", z["id"])
 			}
 		}
 	}
-	if !found {
-		t.Errorf("areas %v", areas)
-	}
-	zones := f.must(http.StatusOK, "GET", "/api/v1/zones", nil)["zones"].([]any)
-	if len(zones) != 2 || zones[0].(map[string]any)["brightness"] != 1.0 {
+	if dimmable != 2 {
 		t.Errorf("zones %v", zones)
 	}
-	ms := f.must(http.StatusOK, "GET", "/api/v1/mappings", nil)
-	if ms["default"] != "front-sweep" || len(ms["mappings"].([]any)) < 5 {
-		t.Errorf("mappings %v", ms)
-	}
-	cs := f.must(http.StatusOK, "GET", "/api/v1/controllers", nil)["controllers"].([]any)
+	cs := site["controllers"].([]any)
 	if len(cs) != 2 || cs[0].(map[string]any)["id"] != "shed" {
 		t.Errorf("controllers %v", cs)
 	}
 	if name := cs[0].(map[string]any)["name"]; name == "" || name == nil {
 		t.Errorf("controller name = %v, want the display name", name)
 	}
+	if p := f.must(http.StatusOK, "GET", "/api/v1/presets", nil)["presets"].([]any); len(p) < 2 || p[0].(map[string]any)["id"] != "slow-crawl" {
+		t.Errorf("presets %v", p)
+	}
 	f.must(http.StatusOK, "GET", "/api/v1/", nil)
+	f.must(http.StatusNotFound, "GET", "/api/v1/effects", nil)
 }
 
 func TestBrightness(t *testing.T) {
 	f := newFixture(t, nil)
 	f.push("everything", "#ffffff", nil)
-	f.must(http.StatusOK, "PUT", "/api/v1/brightness", map[string]any{"master": "50%"})
-	out := f.must(http.StatusOK, "PATCH", "/api/v1/brightness", map[string]any{"zones": map[string]any{"porch": 0.5}})
+	f.must(http.StatusOK, "PUT", "/api/v1/dimmers", map[string]any{"master": "50%"})
+	out := f.must(http.StatusOK, "PUT", "/api/v1/dimmers", map[string]any{"zones": map[string]any{"porch": 0.5}})
 	if out["master"] != 0.5 || out["zones"].(map[string]any)["porch"] != 0.5 || out["zones"].(map[string]any)["front"] != 1.0 {
 		t.Errorf("brightness %v", out)
 	}
@@ -514,7 +507,7 @@ func TestBrightness(t *testing.T) {
 		map[string]any{"zones": map[string]any{"porch": 0.1}, "master": 7},
 		map[string]any{"level": 1},
 	} {
-		if code, _ := f.do("PUT", "/api/v1/brightness", body); code != 400 {
+		if code, _ := f.do("PUT", "/api/v1/dimmers", body); code != 400 {
 			t.Errorf("PUT %v: %d", body, code)
 		}
 	}
@@ -531,7 +524,7 @@ func TestStatus(t *testing.T) {
 	st := f.must(http.StatusOK, "GET", "/api/v1/status", nil)
 	solve := st["solve"].(map[string]any)
 	if st["frames"].(float64) != 2 || st["fps"].(float64) != 40 || st["layers"].(float64) != 1 ||
-		solve["pixels"].(float64) != 1084 || len(solve["runs"].([]any)) == 0 {
+		solve["lights"].(float64) != 1084 || len(solve["strips"].([]any)) == 0 {
 		t.Errorf("status %v", st)
 	}
 	anchors := solve["anchors"].(map[string]any)
@@ -667,9 +660,8 @@ func TestZonesReportTheLevelTheyTurnOnAt(t *testing.T) {
 	f := newFixture(t, nil)
 	levels := func() map[string]float64 {
 		out := map[string]float64{}
-		for _, z := range f.must(http.StatusOK, "GET", "/api/v1/zones", nil)["zones"].([]any) {
-			m := z.(map[string]any)
-			out[m["id"].(string)] = m["on_level"].(float64)
+		for k, v := range f.must(http.StatusOK, "GET", "/api/v1/dimmers", nil)["on_levels"].(map[string]any) {
+			out[k] = v.(float64)
 		}
 		return out
 	}
