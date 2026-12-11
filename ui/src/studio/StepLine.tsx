@@ -129,11 +129,10 @@ export function HouseSteps({ className }: { className?: string | undefined }) {
             open
             title={ask.w.askTitle}
             confirm={ask.ask.fix}
-            confirmOffer={ask.ask.step}
-            onConfirm={(asked) => {
+            onConfirm={() => {
               const a = ask;
               setAsk(null);
-              if (typeof asked === 'string' && asked) go(a.w, asked, a.full, true);
+              if (a.ask.step) go(a.w, a.ask.step, a.full, true);
             }}
             onCancel={() => setAsk(null)}
             changesLights
@@ -160,7 +159,7 @@ function useNames(): string[] {
 }
 
 /** The neutral studio context the other desk screens' keys are read with: nothing chosen, nothing waiting. */
-const NEUTRAL: Context = { waiting: false, canPutOn: false, pending: false, sub: false, chosen: false, holding: false, walking: false, place: false };
+const NEUTRAL: Context = { waiting: false, canPutOn: false, sub: false, chosen: false, holding: false, walking: false, place: false };
 
 /**
  * useStepKeys gives the desk screens other than the studio and the show editor (the Workshop's pages, a page not

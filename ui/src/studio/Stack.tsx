@@ -42,16 +42,14 @@
 
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Values } from '../api/drag.ts';
-import { Guarded, useGated } from '../kit/control.tsx';
+import { useGate } from '../kit/reason.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { StackMenu } from './StackMenu.tsx';
-import { useSetting, type Phase } from '../kit/useSetting.ts';
+import { useDragValue, type Phase } from '../kit/useDragValue.ts';
 import { useEditSender, useTryEdit } from './useTryEdit.ts';
-import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { act } from '../api/client.ts';
 import type { Outcome } from '../api/http.ts';
-import { abandonEverywhere, pressesWithin } from '../kit/press.ts';
-import { useKeepFocus, useListThings, useValueThings, useWholeList } from '../kit/members.ts';
+import { escapePress, pressesWithin, usePress } from '../kit/pointer.ts';
 import { endAdapter, type EndView } from './barEnd.ts';
 import { type Lookup, type PlaceSet } from '../app/placeSet.ts';
 import { endSet, moved, startOf, stepEnd, stops, type End, type RowMenu } from './row.ts';
@@ -324,12 +322,11 @@ interface Drag {
  * goes to the house only on release, through the panel's sender.
  */
 function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal, tip }: { end: End; work: RowWork; lockLine: string; send: (values: Values, phase: Phase) => void; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void; tip: (t: NameTip | null) => void }) {
-  const placeThings = useValueThings('place', true);
   const start = startOf(work.on, end);
   const list = stops(work.on, end);
-  const setting = useSetting<PlaceSet>(work.set, { send: (v, phase) => send({ place: v }, phase), release: true, things: placeThings });
-  const g = useGated({ changesLights: true, disabled: work.disabled });
-  const complete = g.report('complete', (s: PlaceSet) => setting.complete(s));
+  const { inert } = useGate({ changesLights: true, disabled: work.disabled });
+  const setting = useDragValue<PlaceSet>(work.set, (v, phase) => send({ place: v }, phase), { release: true, inert });
+  const press = usePress(inert);
   const ref = useRef<HTMLSpanElement>(null);
   const [view, setView] = useState<EndView | null>(null);
   // What the stack draws of the drag (the cells it adds and takes, the note) follows what the handle draws: drawing, not a
@@ -351,21 +348,20 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal,
     e.preventDefault();
     const next = stepEnd(list, start, dir);
     const set = next === null ? null : setAt(next);
-    if (set && !g.inert) complete(set);
+    if (set && !inert) setting.commit(set);
   };
   const name = end === 'left' ? WORDS.leftEnd(work.name) : WORDS.rightEnd(work.name);
   return (
-    <Guarded guard={g.guard}>
     <span
       ref={ref}
       role="slider"
-      tabIndex={g.inert ? -1 : 0}
+      tabIndex={inert ? -1 : 0}
       aria-label={`${name}: ${WORDS.dragEnd}`}
       aria-valuemin={0}
       aria-valuemax={cols.length - 1}
       aria-valuenow={at}
       aria-valuetext={cols[at]?.name ?? ''}
-      aria-disabled={g.inert || undefined}
+      aria-disabled={inert || undefined}
       aria-describedby={work.disabled ? lockLine : undefined}
       className={cx(styles.handle, end === 'left' ? styles.handleLeft : styles.handleRight, view?.dragging && styles.dragging)}
       style={vars({ '--gc': String(gridCol(at)) })}
@@ -380,10 +376,10 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal,
       onBlur={() => tip(null)}
       onKeyDown={key}
       onPointerDown={(e) =>
-        g.claim(e, {
+        press(e, {
           adapter: endAdapter,
           ctx: { end, start, stops: list, colAt, setAt },
-          settings: [setting],
+          values: [setting],
           // The keyboard goes to the handle, so Left and Right go on from where the pointer left it, and Enter puts on.
           focus: () => ref.current?.focus({ preventScroll: true }),
           view: (v) => setView(v as EndView),
@@ -394,43 +390,23 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal,
       {/* A grip on the handle, and on hover or focus what dragging it does (S28). */}
       <span className={styles.grip} aria-hidden="true" />
     </span>
-    </Guarded>
   );
 }
 
 /**
- * The chosen row's two handles: one instance for the row while it is chosen (decision 31), with one sender for its
- * place (both ends feed it), tried on first as the panel's changes are (useTryEdit.ts).
- *
- * The row's place is a list written whole (decision 31's addendum, item 3; kit/members.ts): a handle's setting is the
- * whole place made from the place it began on. So a write of the look's place by another hand, as the server lists it
- * (decision 34: by its source, never by comparing places), ends every interaction on the handles: a press is ended at
- * its source and nothing of it is sent, and the handles are drawn again on the new place, so a held arrow's repeats
- * are over too (kit/heldKey.ts: the focused handle is another element) and the keyboard is put back on the same end
- * (WP9 review 1, M1). The next press starts from the new place. The row stays chosen, and what else waits on this
- * screen is not touched.
+ * The chosen row's two handles: one instance for the row while it is chosen, with one sender for its place (both ends
+ * feed it), tried on first as the panel's changes are (useTryEdit.ts).
  */
 function Handles({ work, ...rest }: { work: RowWork; lockLine: string; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void; tip: (t: NameTip | null) => void }) {
   // One sender for the instance's life: its line callback is stable, or each render would make a new sender and the
   // old one's leave() would revoke a drag's lease under it.
   const onLine = work.onLine;
   const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
-  const send = useEditSender(line);
-  const root = useRef<HTMLDivElement>(null);
-  // The look's place, as the server's writes name it (its subject's look, or the house look a try-on item edits).
-  const whole = useWholeList(useListThings('place', true), root);
-  // The end the keyboard was on, put back on it when the handles are drawn again on another hand's place.
-  const focused = useRef<End | null>(null);
-  const to = useCallback(() => (focused.current ? root.current?.querySelector<HTMLElement>(`[data-handle="${focused.current}"]`) : null), []);
-  useKeepFocus(root, String(whole.gen), to);
+  const send = useEditSender({ kind: 'edit', id: work.rowKey }, line);
   return (
-    <div
-      ref={root}
-      className={styles.handles}
-      onFocus={(e) => (focused.current = ((e.target as HTMLElement).getAttribute('data-handle') as End | null))}
-    >
+    <div className={styles.handles}>
       {(['left', 'right'] as const).map((end) => (
-        <Handle key={`${whole.gen}:${end}`} end={end} work={work} send={send} {...rest} />
+        <Handle key={end} end={end} work={work} send={send} {...rest} />
       ))}
     </div>
   );
@@ -463,7 +439,7 @@ function ChosenMenu({ work, buttonRef, over = false }: { work: RowWork; buttonRe
 }
 
 /**
- * The chosen row's menu, open, under the row's subject (decision 31): its take-offs name the look of that subject, and
+ * The chosen row's menu, open: its take-offs name the row's look, and
  * Put back here is the panel's own change of its place (useTryEdit), tried on first. Each closes the menu first.
  */
 /** An item's action: its id, and its place where the menu's second step has several of one id (S16). */
@@ -472,10 +448,10 @@ function ChosenMenu({ work, buttonRef, over = false }: { work: RowWork; buttonRe
 const actionOf = (_menu: RowMenu, i: RowMenu['items'][number]) => `${i.id}:${i.place ?? ''}`;
 
 function RowMenuOpen({ work, menu, anchor, beside }: { work: RowWork; menu: RowMenu; anchor: RefObject<Element | null>; beside: RefObject<Element | null> | null }) {
-  const { id } = useSubjectOf(['edit'], 'RowMenuOpen');
+  const id = work.rowKey;
   const onLine = work.onLine;
   const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
-  const edit = useTryEdit(line);
+  const edit = useTryEdit({ kind: 'edit', id }, line);
   const pick = (which: string) => {
     // The item pressed, by the id drawn on it: its kind and its place (decision 34). A take-off acts on the place the id
     // names; an item the menu no longer has (Put back's set is its own) does nothing.
@@ -499,7 +475,7 @@ function RowMenuOpen({ work, menu, anchor, beside }: { work: RowWork; menu: RowM
     const place = item.id === 'takeOff' ? null : (item.place ?? null);
     onLine(null);
     // A press that removes a member of the stack, or changes it, ends every press at its source first (decision 31).
-    abandonEverywhere();
+    escapePress();
     void act('look.take_off', { look: id, ...(place ? { place } : {}) }).outcome.then((out) => work.onTookOff(id, place, out));
   };
   return <StackMenu anchor={anchor} beside={beside} label={WORDS.menuFor(work.name)} title={menu.title} items={menu.items.map((i) => ({ id: actionOf(menu, i), label: i.label, says: i.says }))} changesLights onAction={pick} onClose={work.onMenuClose} />;
@@ -569,17 +545,13 @@ function ResultCell({ place, onWhy, className, gc, band, onHover, shows, out, re
   resultPlace: string | undefined;
   children: ReactNode;
 }) {
-  const { report, guard } = useGated({});
-  const open = report('why', (p: string) => p && onWhy(p), place ?? '');
-  const hovered = report('hover', onHover);
   return (
-    <Guarded guard={guard}>
       <div
         className={className}
         style={vars({ '--gc': String(gc) })}
         data-band={band}
-        onPointerEnter={hovered}
-        onClick={place ? open : undefined}
+        onPointerEnter={onHover}
+        onClick={place ? () => onWhy(place) : undefined}
         title={place ? WORDS.whyDark : undefined}
         data-result={resultPlace}
         data-shows={shows}
@@ -587,7 +559,6 @@ function ResultCell({ place, onWhy, className, gc, band, onHover, shows, out, re
       >
         {children}
       </div>
-    </Guarded>
   );
 }
 
@@ -667,7 +638,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   const [keyFit, setKeyFit] = useState<{ marks: number; reserved: number; ownRow: boolean; words: number } | null>(null);
   // The whole key is open for one screen and one choice (M3): the address, the chosen row, and that row still drawn.
   // Any of them changed (a look taken off by another hand, a route within the studio) closes it, and the sheet gives the
-  // keyboard back to "N more" where it is still there, else to the screen's heading (kit/dialog.ts followDialog).
+  // keyboard back to "N more" where it is still there, else to the screen's heading.
   const keyAllHere = `${useLocation().path}|${chosen ?? ''}|${chosen !== null && rows.some((r) => r.id === chosen)}`;
   const [keyAllAt, setKeyAllAt] = useState<string | null>(null);
   if (keyAllAt !== null && keyAllAt !== keyAllHere) setKeyAllAt(null);
@@ -1534,9 +1505,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                             );
                           })}
                           {w && (
-                            <Subject kind="edit" id={w.rowKey}>
-                              <Handles work={w} lockLine={lockLine} cols={cols} gridCol={gridCol} colAt={colAt} draw={drawDrag} reveal={reveal} tip={setTip} />
-                            </Subject>
+                            <Handles key={w.rowKey} work={w} lockLine={lockLine} cols={cols} gridCol={gridCol} colAt={colAt} draw={drawDrag} reveal={reveal} tip={setTip} />
                           )}
                         </div>
                       </div>
@@ -1620,9 +1589,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         </div>
       )}
       {work?.menu && menuAnchor.current && (
-        <Subject kind="edit" id={work.rowKey}>
-          <RowMenuOpen work={work} menu={work.menu.menu} anchor={menuAnchor} beside={menuBeside} />
-        </Subject>
+        <RowMenuOpen key={work.rowKey} work={work} menu={work.menu.menu} anchor={menuAnchor} beside={menuBeside} />
       )}
       {tip && (
         <div role="tooltip" id={tipId} className={cx(text.m, styles.tip)} style={vars({ '--tx': `${tip.x}px`, '--ty': `${tip.y}px` })} data-name-tip>

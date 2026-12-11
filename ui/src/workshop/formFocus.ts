@@ -126,28 +126,11 @@ export function useFormFocus(ref: RefObject<HTMLElement | null>, key: string, ba
         openers.delete(key);
         const a = document.activeElement;
         // The keyboard is somewhere already (a landing, a press elsewhere): kept; but not a menu's button that is not its
-        // opener (a list's keeper may have put it there already: below).
+        // opener (React Aria's own restore).
         const onMenu = (el: Element | null) => el instanceof HTMLElement && el !== opener && !!el.getAttribute('aria-haspopup');
         if (a && a !== document.body && !onMenu(a)) return;
         const to = opener?.isConnected ? opener : backNow.current();
         to?.focus({ preventScroll: true });
-        // A list's own focus keeper (PlaceTree's useTreeFocus) looks once the control has gone, and puts the keyboard
-        // on the control at the same place in its row, which, where the form stood, is the row's menu button: moved
-        // on to where it was given, for the next frames.
-        {
-          let frames = 0;
-          const onward = () => {
-            const now = document.activeElement;
-            // Moved by a keeper within the row it was given (the control at the form's place), or to a menu's button.
-            const row = to?.closest('li');
-            if (to?.isConnected && now !== to && (onMenu(now) || (!!row && row.contains(now)))) {
-              to.focus({ preventScroll: true });
-              return;
-            }
-            if (++frames < 4) requestAnimationFrame(onward);
-          };
-          queueMicrotask(onward);
-        }
       });
     };
   }, [key, ref, select]);

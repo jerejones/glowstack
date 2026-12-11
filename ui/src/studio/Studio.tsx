@@ -10,7 +10,7 @@
 //
 // The same house, the same looks and the same commands as the phone, laid
 // out for a pointer and a keyboard: a try-on is this screen's own until
-// Put on (app/putting.ts), Ctrl Z takes back this screen's newest step
+// Put on, Ctrl Z takes back this screen's newest step
 // and the top bar's line says so (StepLine.tsx), and an edit to a look that is on is tried on
 // first (useTryEdit.ts). Keys go through one dispatcher (useKeys.ts) and
 // one table (keys.ts).
@@ -26,20 +26,18 @@
 import { cameFrom, NEW_SHOW, showPath } from '../app/showRoute.ts';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type RefObject, useLayoutEffect } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { discardTryOn, startTryOn, takeOff } from './actions.ts';
+import { discardTryOn, putOn, startTryOn, takeOff } from './actions.ts';
 import { lookRef } from '../app/lookRef.ts';
 import { BarSlot } from './barSlot.ts';
 import { directionOf, step, wider } from '../app/walk.ts';
 import { changing } from '../app/tryEdit.ts';
-import { useMine } from '../api/client.ts';
+import { act, useMine } from '../api/client.ts';
 import type { LibraryLook, TryOn } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { pressRedo, pressUndo } from './StepLine.tsx';
-import { clearEdits, outcomeText, useEdits } from '../app/edits.ts';
+import { outcomeText, useShownTryOn } from '../app/saving.ts';
 import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
-import { addTryOn, lockedFor, useLock } from '../app/lock.ts';
-import { forget, putOn, usePutting, useShownTryOn } from '../app/putting.ts';
 import { closeTo, hrefFor, navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
 import { Link } from '../app/Link.tsx';
@@ -68,7 +66,6 @@ import { turnHouse } from '../app/deskKeys.ts';
 import { useKeys } from './useKeys.ts';
 import { panelSubject, type Subject as PanelSubject } from './useTryEdit.ts';
 import type { Outcome } from '../api/http.ts';
-import { Subject } from '../kit/subject.ts';
 import { lightsOf, lookupOf, meets, setOf, whereOf } from '../app/placeSet.ts';
 import { choiceOf, click, forOf, miss, one, onlyOf, says, spansOf, toggle as toggleChoice, widen as widenChoice, type Choice } from './choice.ts';
 import type { PlaceSet } from '../app/placeSet.ts';
@@ -226,10 +223,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const strips = useTopic('strips');
   const site = useSite();
   const lights = useLights();
-  const put = usePutting();
-  const edits = useEdits();
-  const lock = useLock();
   const st = useStudio();
+  // While a Put on is unanswered the try-on's controls wait.
+  const lock = st.putting ? WORDS.waitForIt : null;
   const shown = useShownTryOn() ?? null;
   const seed = useSeed(match.route.name === 'try' ? match.query : {});
   const [hot, setHot] = useState<number | null>(null);
@@ -368,7 +364,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   }, [subjectKey]);
 
   // The keyboard goes to Put on once the try-on a pointer started is in the panel, and its start answered (until then
-  // Put on is held with every change, app/lock.ts, and a disabled button takes no focus).
+  // Put on is busy, and a disabled button takes no focus).
   useEffect(() => {
     if (wantPutOn.current && waiting && lock === null && putOnRef.current) {
       wantPutOn.current = false;
@@ -378,13 +374,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
 
   // Put on's one rule (keys.ts, putOnReady): its key, its button and its Enter cap ask the same facts. A press
   // while it cannot be pressed does nothing, now or later (review 1, M1); if its cap was showing, the panel says so.
-  const canPutOn = waiting && lights.live && lock === null && put.kind !== 'putting' && put.kind !== 'checking';
+  const canPutOn = waiting && lights.live && !st.putting;
   // For the keys a change still unanswered is something waiting too (decision 28): Escape discards it (tryon.clear,
   // whose mark keeps it from making an edit when it lands) rather than letting the row go under it.
   // On the house, the keyboard on a strip (D5); a place chosen (Looks for it).
   const walking = st.walk !== null && st.where === 'house';
   // "Try another look with it" open counts as the panel's sub for Escape: the innermost thing, closed first.
-  const context = { waiting: waiting || edits.pending, canPutOn, pending: edits.pending, sub: st.sub !== null || st.adding, chosen: chosenID !== null, walking, place: chosenSet !== null };
+  const context = { waiting, canPutOn, sub: st.sub !== null || st.adding, chosen: chosenID !== null, walking, place: chosenSet !== null };
   // Put on by a key: everything waiting goes (decision 30), seen first, whole (M2): with no list of it wholly in view,
   // its question shows the list, and only its own Put on sends.
   const sendOrAsk = (t: TryOn) => afterFootRoom(() => (sendsInView() ? putOn(t, false) : studio.setAskSends(true)));
@@ -393,7 +389,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
     if (st.askSends && !waiting) studio.setAskSends(false);
   }, [st.askSends, waiting]);
   const [notDone, setNotDone] = useState(false);
-  useEffect(() => setNotDone(false), [waiting, put.kind]);
+  useEffect(() => setNotDone(false), [waiting, st.putting]);
 
   const onTry = useCallback(
     (look: LibraryLook, place: Choice = chosenSet, pointer = true, from?: 'shows') => {
@@ -402,18 +398,24 @@ export default function Studio({ match, title }: { match: Match; title: string }
       // A look clicked while anything waits, or a change of it is unanswered, is added to it ("Try another look with
       // it"): a click in Looks never discards waiting work (decision 28's
       // question left to WP9). Only with nothing waiting does it start a try-on, which then replaces nothing.
-      if (waiting || edits.pending || studio.get().adding) {
-        studio.setAdding(false);
-        forget();
-        wantPutOn.current = pointer;
-        if (!addTryOn({ ...lookRef(look), ...(place ? { place: { targets: place.targets, except: place.except } } : {}) })) {
-          wantPutOn.current = false;
-          setStartError(lockedFor());
-        }
+      if (studio.get().putting) {
+        setStartError(WORDS.waitForIt);
         return;
       }
-      forget();
-      clearEdits();
+      if (waiting || studio.get().adding) {
+        studio.setAdding(false);
+        studio.setPut(false, null);
+        wantPutOn.current = pointer;
+        void act('tryon.add', { ...lookRef(look), ...(place ? { place: { targets: place.targets, except: place.except } } : {}) }).outcome.then((out) => {
+          const msg = outcomeText(out, WORDS.tryOnNotStarted, WORDS.tryOnNotStarted);
+          if (msg) {
+            wantPutOn.current = false;
+            setStartError(msg);
+          }
+        });
+        return;
+      }
+      studio.setPut(false, null);
       wantPutOn.current = pointer;
       // A show that is only a show is tried by its pattern (FX4, T19: one saved in this session has no look of its own).
       // Where it is begun goes with the try-on, not the address (FX2c, TB10; reviews 1 and 2: tryOrigin.ts, marked by
@@ -425,7 +427,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         if (out.kind !== 'done') wantPutOn.current = false;
       });
     },
-    [chosenSet, lights.live, match.route.name, waiting, edits.pending],
+    [chosenSet, lights.live, match.route.name, waiting],
   );
 
   const onHot = useCallback((col: number | null, place: string | null) => {
@@ -456,7 +458,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // After a Put on (the panel's, Enter, Ctrl Enter), the keyboard is never left on the page
   // (S55): if what had it went away, it goes to the row that changed, the chosen row's, else the top row, where a look
   // put on goes; with no row, to the stack's place names.
-  const wasPut = useRef(put.kind);
+  const wasPut = useRef(st.putting);
   // A row let go (Escape, Close: FX2d's column, point 9) with the column closing under the keyboard: it goes to that
   // row, never to the page; only if the keyboard was left on nothing.
   const wasChosen = useRef(chosenID);
@@ -467,10 +469,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
   }, [chosenID]);
   useEffect(() => {
     const was = wasPut.current;
-    wasPut.current = put.kind;
-    if (!(was === 'putting' || was === 'checking') || put.kind !== 'idle') return;
+    wasPut.current = st.putting;
+    if (!was || st.putting) return;
     requestAnimationFrame(() => keyboardHome(chosenID));
-  }, [put.kind]);
+  }, [st.putting]);
   const stripsOf = (id: string): number[] => {
     const p = site?.places?.find((x) => x.id === id);
     if (p) return [...(p.strips ?? []), ...(p.partial ?? [])];
@@ -518,7 +520,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
     return v ? pathTo('looks', {}, { for: v }) : '';
   };
   // The address names the chosen place whenever the studio is at its root with no row chosen (FX2b, SB38): after a
-  // look has gone on the place (the try-on's ending goes to the root, app/putting.ts), the place stays chosen, as the
+  // look has gone on the place (the try-on's ending goes to the root), the place stays chosen, as the
   // design's "where I am", and the address says so, so the screen and the address never disagree about where the next
   // look will go. One Escape widens it, as ever.
   useEffect(() => {
@@ -983,11 +985,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
               <div className={styles.columnPart} hidden={over || adding} data-column-panel>
                 <Ghost kept={ghost} column={columnEl} />
                 {/* Hidden, the panel draws nothing on the house: its handles unmount, ending any press on them (review 3, N3). */}
-                {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
-                    look's item otherwise; another subject is another panel, with its own sender. */}
-                <Subject {...panelSubject(subject)}>
-                  <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(chosenSet))} putOnRef={putOnRef} menuSlot={setMenuSlot} house={{ el: over ? null : overlay, stage: stageApi }} />
-                </Subject>
+                {/* One panel per subject: the look's id for a look on the house and for its edit alike, a new look's item
+                    otherwise; another subject is another panel, with its own sender. */}
+                  <Panel key={(({ kind, id }) => `${kind}:${id}`)(panelSubject(subject))} subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(chosenSet))} putOnRef={putOnRef} menuSlot={setMenuSlot} house={{ el: over ? null : overlay, stage: stageApi }} />
               </div>
             )}
             {whyQuery !== null && (
@@ -1152,7 +1152,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
           key={`${shown.version}`}
           tryon={shown}
           site={site}
-          held={putOnReady(context) ? null : (lock ?? (edits.pending ? WORDS.waitForChange : WORDS.waitForIt))}
+          held={putOnReady(context) ? null : (lock ?? WORDS.waitForIt)}
           putOnWords={WORDS.putOnHouse}
           onPutOn={() => {
             studio.setAskSends(false);

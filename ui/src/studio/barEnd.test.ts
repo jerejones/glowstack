@@ -5,9 +5,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { endAdapter, type EndCtx } from './barEnd.ts';
-import { foreign } from '../kit/members.ts';
-import type { Touch } from '../api/model.ts';
-import { abandonWithin, createPresses } from '../kit/press.ts';
 
 
 // Four columns 60 px wide; the right handle of a bar on columns 0 and 2 (a gap at 1) rests at 2.
@@ -56,36 +53,4 @@ test('off the columns, or a rest the set cannot say, is not taken', () => {
   assert.deepEqual(endAdapter.on(s, { type: 'move', x: 900, y: 0 }, ctx), [s, []]);
   const cannot = { ...ctx, setAt: () => null };
   assert.deepEqual(endAdapter.on(s, { type: 'move', x: 200, y: 0 }, cannot), [s, []]);
-});
-
-// Another hand's place mid-drag (WP9 review 1, M1; decision 31's addendum for a list written whole, kit/members.ts):
-// a handle's setting is the whole place made from the place it began on, so a place from the server these handles did
-// not send ends the press at its source, and nothing of it is given after; the handles' own echo goes on.
-test("another screen's place mid-drag ends the drag and gives nothing; the handles' own echo does not", () => {
-  const doc = new EventTarget();
-  const win = new EventTarget();
-  const presses = createPresses({ doc, win });
-  const handle = { id: 'handle' };
-  const handles = { contains: (n: unknown) => n === handle };
-  const fire = (type: string, x: number) => doc.dispatchEvent(Object.assign(new Event(type), { pointerId: 1, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: 0 }));
-  // Who wrote the place is the server's to say (decision 34): a write by another screen, or this one's own.
-  const drive = (by: string) => {
-    const views: unknown[] = [];
-    const ends: string[] = [];
-    fire('pointerdown', 150);
-    assert.ok(presses.claim(1, {}, () => true, { adapter: endAdapter, ctx, el: handle as unknown as Element, view: (v) => views.push(v), ended: (how) => ends.push(how) }));
-    fire('pointermove', 200); // out onto column 3
-    const touch = { v: 1, by: { kind: 'screen', label: by, screen: by }, things: ['look:L/place'] } as Touch;
-    if (foreign([touch], false, ['look:L/place'], 'me')) abandonWithin(handles);
-    fire('pointerup', 200);
-    return { views, ends };
-  };
-  const other = drive('another screen');
-  assert.deepEqual(other.ends, ['abandon'], 'ended at its source: never released, so its end is never given');
-  assert.deepEqual(other.views, [{ at: 2, dragging: true }, { at: 3, dragging: true }], 'drawn to where it went, and no further');
-  // The handles' own write of the place, echoed: theirs, and the drag goes on to its release.
-  const own = drive('me');
-  assert.deepEqual(own.ends, ['release']);
-  assert.deepEqual(own.views.at(-1), { at: 3, dragging: false });
-  presses.stop();
 });

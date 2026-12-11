@@ -20,7 +20,7 @@
 
 import type React from 'react';
 import { Button as AriaButton } from 'react-aria-components';
-import { defined, Reasoned, useGated, type Gated } from '../kit/control.tsx';
+import { defined, Reasoned, useGate, type Gated } from '../kit/reason.tsx';
 import { Tag } from '../kit/Notes.tsx';
 import type { RowWords } from './rowWords.ts';
 import styles from './LookRow.module.css';
@@ -47,10 +47,10 @@ export interface LookRowProps extends Gated {
 }
 
 export function LookRow({ name, words, until = null, sheer = false, chosen = false, rowKey, tag = null, arrowStop = false, buttonRef, onPress, onHover, endRoom = false, ...gate }: LookRowProps) {
-  const { isDisabled, reason, report, guard } = useGated(gate);
+  const { isDisabled, reason } = useGate(gate);
   const last = words.lines.length - 1;
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
+    <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) => (
         <AriaButton
           className={cx(styles.row, chosen && styles.chosen, words.trying && styles.trying)}
@@ -61,8 +61,8 @@ export function LookRow({ name, words, until = null, sheer = false, chosen = fal
           {...(arrowStop ? { excludeFromTabOrder: true } : {})}
           {...(buttonRef ? { ref: buttonRef } : {})}
           {...(chosen ? { 'aria-current': 'true' as const } : {})}
-          {...defined({ 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })}
-          {...(onHover ? { onHoverStart: report('hoverStart', () => onHover(true)), onHoverEnd: report('hoverEnd', () => onHover(false)) } : {})}
+          {...defined({ 'aria-describedby': describedBy, onPress })}
+          {...(onHover ? { onHoverStart: () => onHover(true), onHoverEnd: () => onHover(false) } : {})}
         >
           <span className={styles.line1}>
             <span className={cx(text.m, styles.name)}>

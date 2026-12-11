@@ -14,34 +14,23 @@
 //     (appended, replacing nothing), so no change depends on an earlier one
 //     having landed, and the client keeps no lifetime of the edit. A new
 //     look's changes name its item, as the phone's do.
-//   - Every setting's change goes through the one sender (api/sender.ts;
-//     tryEdit.ts guards it): a drag paced, its end sent once, an abandoned
-//     gesture's unsent steps retired, the panel's leaving retiring what was
-//     not sent. The place and the time are one press each (useTryEdit's change).
-//     The sender is keyed by the look's id, so the gesture that makes the
-//     edit keeps its queue when the edit appears.
-//   - Each command is tracked with the try-on's other changes
-//     (app/edits.ts), so Put on waits until every one is answered, the
-//     first change's among them, and then names the try-on's version as
-//     shown (decision 19). While a Put on is unanswered nothing is sent
-//     (app/lock.ts): the change is the gesture's cancel, and the control
-//     says why.
+//   - Every setting's change goes through the one sender (api/drag.ts): a
+//     drag paced, its end sent once, an abandoned gesture's unsent steps
+//     retired, the panel's leaving retiring what was not sent. The place and
+//     the time are one press each (useTryEdit's change). The sender is keyed
+//     by the look's id, so the gesture that makes the edit keeps its queue
+//     when the edit appears.
 //   - It holds no copy of the values: a control shows its own gesture's
-//     value while it lasts and the server's otherwise (kit/useSetting.ts, kit/setting.ts).
+//     value while it lasts and the server's otherwise (kit/useDragValue.ts).
 //     A change that was not done leaves its line at the control.
 
 import { useCallback, useLayoutEffect, useState } from 'react';
-import { useSubjectOf } from '../kit/subject.ts';
 import { act, pressAct } from '../api/client.ts';
 import { createSender, type Values } from '../api/drag.ts';
 import type { HouseLook, TryOnLook } from '../api/model.ts';
-import { says, track } from '../app/edits.ts';
-import { lockedFor } from '../app/lock.ts';
-import { forget } from '../app/putting.ts';
-import { WORDS } from '../app/tryWords.ts';
-import type { Phase } from '../kit/setting.ts';
+import { says } from '../app/saving.ts';
+import type { Phase } from '../kit/useDragValue.ts';
 import { openPanel } from './openPanel.ts';
-import { guarded } from '../app/tryEdit.ts';
 
 /** The look the panel shows: being tried on, or on the house (no edit of it yet: its first change makes one). */
 export type Subject = { kind: 'item'; item: TryOnLook } | { kind: 'house'; look: HouseLook };
@@ -83,47 +72,38 @@ function targetOf(subject: Subject | null): Target | null {
   return null;
 }
 
+/** What the panel's changes name: a look that is on by its id (the same before and after its edit is made), or a new look's item. */
+export type Open = { kind: 'edit' | 'item'; id: string };
+
 /**
- * panelSubject is what the studio opens the panel as (decision 31, kit/subject.ts): kind edit with the look's id
- * for a look that is on, the same before and after its edit is made, so decision 28's first-change drag keeps its
- * instance, its queue and its held value; kind item with a new look's item. Another subject is another panel.
+ * panelSubject is what the studio opens the panel as: kind edit with the look's id for a look that is on, the same
+ * before and after its edit is made, so decision 28's first-change drag keeps its instance, its queue and its held
+ * value; kind item with a new look's item. Another subject is another panel (its key).
  */
-export function panelSubject(subject: Subject): { kind: 'edit' | 'item'; id: string } {
+export function panelSubject(subject: Subject): Open {
   const t = targetOf(subject) as Target;
   return 'edit' in t ? { kind: 'edit', id: t.edit } : { kind: 'item', id: t.item };
 }
 
 /**
- * useEditSender is the panel's controls' one path (decision 27): every
- * setting's change is tryon.change of the panel's subject, through the one
- * sender, guarded (tryEdit.ts). A gesture reaches this and nothing else. Its
- * destination is the subject open here (panelSubject's, decision 31), not an
- * argument; made once, as another subject is another panel.
+ * useEditSender is the panel's controls' one path: every setting's change is
+ * tryon.change of the panel's subject, through the one sender. Made once, as
+ * another subject is another panel.
  */
 /** The panel's one path: a change, and whether nothing of it waits (paced, in flight or queued: Save this travel's gate, D6). */
 export type EditSet = ((values: Values, phase: Phase) => void) & { idle(): boolean };
 
-export function useEditSender(line: Lines['line']): EditSet {
-  const open = useSubjectOf(['edit', 'item'], 'useEditSender');
+export function useEditSender(open: Open, line: Lines['line']): EditSet {
   const [sender] = useState(() => {
     const target: Target = open.kind === 'edit' ? { edit: open.id } : { item: open.id };
-    return guarded(
-        createSender(
-          (values: Values) => {
-            // A bar's end dragged in the stack (D3a) changes the place, on the same queue: tried on first, as a setting is.
-            const { place, ...settings } = values as Values & { place?: { targets: string[]; except: string[] } };
-            const p = pressAct('tryon.change', { ...target, ...(place ? { place } : { settings }) });
-            // Tracked with the try-on's other changes, so Put on waits for its answer (app/edits.ts).
-            return { id: p.id, fire: () => { const s = p.fire(); return { id: s.id, outcome: track('settings', s.outcome) }; } };
-          },
-          { outcome: (k, _values, out) => line(k, says(out)) },
-        ),
-        {
-          locked: () => lockedFor(),
-          refused: (k, why) => line(k, WORDS.notChanged(why)),
-          sending: () => forget(),
-        },
-      );
+    return createSender(
+      (values: Values) => {
+        // A bar's end dragged in the stack (D3a) changes the place, on the same queue: tried on first, as a setting is.
+        const { place, ...settings } = values as Values & { place?: { targets: string[]; except: string[] } };
+        return pressAct('tryon.change', { ...target, ...(place ? { place } : { settings }) });
+      },
+      { outcome: (k, _values, out) => line(k, says(out)) },
+    );
   });
   // The open panel's sender, for Discard (openPanel.ts); the panel goes (or its subject: another panel): what of a
   // gesture was not sent is retired, and an end let go of still goes. At commit (decision 29).
@@ -147,17 +127,12 @@ export interface TryEdit {
 }
 
 /** useTryEdit is the panel's subject's presses: its place and its time. */
-export function useTryEdit(line: Lines['line']): TryEdit {
-  // Its destination is the panel's subject, open here (decision 31's addendum, item 1), as useEditSender's.
-  const open = useSubjectOf(['edit', 'item'], 'useTryEdit');
+export function useTryEdit(open: Open, line: Lines['line']): TryEdit {
   const change = (c: Change, key: 'place' | 'time') => {
-    const why = lockedFor();
-    if (why) return line(key, WORDS.notChanged(why));
-    forget();
-    // The place or the time: one press, a choice in the panel's list, tracked with the try-on's other changes.
-    // The destination last, so nothing of the change can stand in for it (K2c, S1).
+    // The place or the time: one press, a choice in the panel's list. The destination last, so nothing of the
+    // change can stand in for it (K2c, S1).
     const target: Target = open.kind === 'edit' ? { edit: open.id } : { item: open.id };
-    void track('settings', act('tryon.change', { ...c, ...target }).outcome).then((out) => line(key, says(out)));
+    void act('tryon.change', { ...c, ...target }).outcome.then((out) => line(key, says(out)));
   };
   return { change };
 }

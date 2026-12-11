@@ -39,7 +39,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { Icon, type IconName } from './Icon.tsx';
-import { defined, Reasoned, useGated, type Gated } from './control.tsx';
+import { defined, Reasoned, useGate, type Gated } from './reason.tsx';
 import styles from './Button.module.css';
 import { cx } from '../styles/cx.ts';
 import { CUT_LEAST, middleCut } from './cut.ts';
@@ -72,13 +72,7 @@ export interface ButtonProps extends Gated {
   cut?: 1 | 2 | undefined;
   /** The spoken name, when the words alone do not say it. */
   label?: string | undefined;
-  /**
-   * What a press does, as a plain value drawn with the button (decision 34): the handler is given the one kept at the
-   * press's down, so a button relabeled under a held press does what it showed when pressed (FX2 review 2, B4: a
-   * held Redo released after Ctrl Z offered another step).
-   */
-  offer?: unknown;
-  onPress?: (offer?: unknown) => void;
+  onPress?: () => void;
   className?: string | undefined;
   buttonRef?: Ref<HTMLButtonElement> | undefined;
   children: ReactNode;
@@ -97,19 +91,17 @@ export function Button({
   submit = false,
   opens,
   onPress,
-  offer,
   className,
   buttonRef,
   cut,
   children,
   ...gate
 }: ButtonProps) {
-  // Busy is inert: a press begun while it waits, or held when it starts waiting, never acts (F6 review 6, M12).
-  const { isDisabled, reason, report, guard } = useGated({ ...gate, busy });
+  const { isDisabled, reason } = useGate(gate);
   const whole = cut && typeof children === 'string' ? children : null;
   const fitted = useCut(whole, cut);
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard} error={error} block={block}>
+    <Reasoned reason={reason} disabled={isDisabled} error={error} block={block}>
       {(describedBy) => (
         <AriaButton
           className={cx(styles.btn, styles[tone], styles[size], block && styles.block, busy && styles.busy, warn && styles.warn, error && styles.error, className)}
@@ -117,7 +109,7 @@ export function Button({
           isPending={busy}
           {...(submit ? { type: 'submit' as const } : {})}
           {...(opens === 'dialog' ? { 'aria-haspopup': 'dialog' as const } : opens === 'editor' ? { 'data-opens': 'editor' } : {})}
-          {...defined({ ref: buttonRef, 'aria-label': label ?? (fitted.cut ? whole ?? undefined : undefined), 'data-cut': fitted.cut ? cut : undefined, 'aria-describedby': describedBy, onPress: onPress && report<unknown[]>('press', onPress, ...((offer === undefined ? [] : [offer]) as [])) })}
+          {...defined({ ref: buttonRef, 'aria-label': label ?? (fitted.cut ? whole ?? undefined : undefined), 'data-cut': fitted.cut ? cut : undefined, 'aria-describedby': describedBy, onPress })}
         >
           {busy ? <span className={styles.spin} aria-hidden="true" /> : error ? <Icon name="alert" size={18} /> : icon && <Icon name={icon} size={18} />}
           {whole !== null ? (

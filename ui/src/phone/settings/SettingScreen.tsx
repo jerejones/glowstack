@@ -29,22 +29,20 @@ import { TryStrip } from './TryStrip.tsx';
 import { useLookScreen, type LookScreen } from './useLookScreen.ts';
 import { useTryScreen, type TryScreen } from './useTryScreen.ts';
 import { placesOf, type Subject } from './subject.ts';
-import { useSubjectOf } from '../../kit/subject.ts';
 import styles from './SettingScreen.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
 import { Failed } from '../../app/Failed.tsx';
 
 
-/** SettingScreen is one setting of the look open here (its subject, decision 31), its name and band opened inside it. */
-export default function SettingScreen({ name, band }: { name: string; band?: string | undefined }) {
-  const { id } = useSubjectOf(['look'], 'SettingScreen');
-  return <SettingBody d={useLookScreen()} subject={{ kind: 'look', id }} name={name} band={band} />;
+/** SettingScreen is one setting of a look, its name and band (PhoneShell keys it by all three). */
+export default function SettingScreen({ id, name, band }: { id: string; name: string; band?: string | undefined }) {
+  return <SettingBody d={useLookScreen(id)} subject={{ kind: 'look', id }} name={name} band={band} />;
 }
 
 /** TrySettingScreen is a setting's own screen for a sentence of this screen's try-on: the cool context, nothing sent to the house. */
-export function TrySettingScreen({ name, band }: { name: string; band?: string | undefined }) {
-  const d = useTryScreen();
+export function TrySettingScreen({ item, name, band }: { item: string; name: string; band?: string | undefined }) {
+  const d = useTryScreen(item);
   return <SettingBody d={d} subject={{ kind: 'try', item: d.item }} name={name} band={band} />;
 }
 
@@ -84,7 +82,6 @@ function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; su
       reading={d.reading}
       band={bandAt}
       set={d.set}
-      disabled={'lock' in d ? d.lock : null}
       onRecolor={(i) => navigate(at.setting(name, i))}
     />
   );

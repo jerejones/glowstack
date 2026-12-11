@@ -15,7 +15,7 @@
 import { NOT_SENT, type Outcome } from '../api/http.ts';
 import type { UndoState } from '../api/client.ts';
 import { CUT_LEAST, middleCut } from '../kit/cut.ts';
-import { refusedText } from './edits.ts';
+import { refusedText } from './saving.ts';
 import { WORDS } from './tryWords.ts';
 
 /** The words of one of the two keys: Undo, and Redo (decision 33), which asks first and is refused as Undo is, in its own words. */

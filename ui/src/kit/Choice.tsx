@@ -15,7 +15,7 @@
 import type { Key } from 'react-aria-components';
 import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { Icon } from './Icon.tsx';
-import { defined, Reasoned, useGated, type Gated } from './control.tsx';
+import { defined, Reasoned, useGate, type Gated } from './reason.tsx';
 import styles from './Choice.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -36,9 +36,9 @@ export interface ChoiceProps<K extends string> extends Gated {
 }
 
 export function Choice<K extends string>({ label, options, value, onChange, equal = false, ...gate }: ChoiceProps<K>) {
-  const { isDisabled, reason, report, guard } = useGated(gate);
+  const { isDisabled, reason } = useGate(gate);
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
+    <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) => (
         <ToggleButtonGroup
           className={cx(styles.group, equal && styles.equal, options.length === 4 && styles.four)}
@@ -47,11 +47,10 @@ export function Choice<K extends string>({ label, options, value, onChange, equa
           disallowEmptySelection
           selectedKeys={[value]}
           isDisabled={isDisabled}
-          // Reported in the render: a choice runs the handler committed at its event, with the option it pressed (committed.ts).
-          onSelectionChange={report('change', (keys: Set<Key>) => {
+          onSelectionChange={(keys: Set<Key>) => {
             const [k] = keys;
             if (k !== undefined) onChange?.(String(k) as K);
-          })}
+          }}
           {...defined({ 'aria-describedby': describedBy })}
         >
           {options.map((o) => (

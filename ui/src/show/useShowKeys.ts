@@ -17,8 +17,8 @@
 import { useEffect, type RefObject } from 'react';
 import { showKeyFor, showWhereOf, type Key, type ShowAction, type ShowContext, type ShowFacts } from '../app/keys.ts';
 import { factsOf } from '../app/deskKeys.ts';
-import { useCommitted } from '../kit/committed.ts';
-import { escapePress } from '../kit/press.ts';
+import { useLatest } from '../kit/useLatest.ts';
+import { escapePress } from '../kit/pointer.ts';
 
 export type ShowDoers = Record<Exclude<ShowAction, 'native' | 'quiet'>, (e: KeyboardEvent) => void>;
 
@@ -47,13 +47,9 @@ function keyOf(e: KeyboardEvent): Key | null {
 
 /** useShowKeys installs the dispatcher while the editor is on screen; context is asked at each key (it reads where the keyboard is). */
 export function useShowKeys(context: () => ShowContext, doers: ShowDoers, save: RefObject<(() => void) | null> | null = null): void {
-  const ctx = useCommitted(context);
-  const doer = useCommitted(doers);
+  const ctx = useLatest(context);
+  const doer = useLatest(doers);
   useEffect(() => {
-    // A held key belongs to the subject it went down on, and its sequence ends when the keyboard moves at all (the
-    // kit's rule on every shell: kit/heldKey.ts, listenHeld, which the editor's controls start as they first render,
-    // on the document's capture, registered before this effect; review 2, S3). A repeat it stops never reaches this dispatcher, so the editor keeps no
-    // record of its own.
     const down = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented) return;
       // Ctrl S (Cmd S) saves, from anywhere in the editor (FX4, T21): no text field here has a use of its own for it,
@@ -66,7 +62,7 @@ export function useShowKeys(context: () => ShowContext, doers: ShowDoers, save: 
       }
       const key = keyOf(e);
       if (!key) return;
-      // Escape's first rule (kit/press.ts, escapePress): a drag in progress ends, and this Escape does nothing else.
+      // Escape's first rule (kit/pointer.ts, escapePress): a drag in progress ends, and this Escape does nothing else.
       if (key === 'Escape' && escapePress()) {
         e.preventDefault();
         e.stopPropagation();

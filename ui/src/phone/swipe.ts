@@ -5,9 +5,7 @@
 // A card's swipe to the left takes its look off (P4a; WP4 review 1, M1 and
 // M2). The rule is here, as a state machine of a touch's events, and as
 // the press's adapter (swipeAdapter, below): the press owns the touch from
-// its pointerdown and feeds it the pointer's events (kit/press.ts,
-// decision 29); the kit's guard gives the claim its permit, and the take
-// off's report checks it at the lift.
+// its pointerdown and feeds it the pointer's events (kit/pointer.ts).
 //
 //   - One touch is one thing, decided once: a touch that starts on a part
 //     that owns its touches (the brightness strip, the menu: data-own-touch)
@@ -19,7 +17,7 @@
 //     if the link is back by then.
 //   - At the lift, a swipe past a share of the card's width takes it off.
 
-import type { Adapter, Effect } from '../kit/press.ts';
+import type { Adapter, Effect } from '../kit/pointer.ts';
 
 /** How far a card is swiped before it is taken off: a share of its width. */
 export const SWIPE_SHARE = 0.4;
@@ -83,7 +81,7 @@ export interface SwipeView {
 }
 
 /**
- * swipeAdapter is the swipe's rule as the press's adapter (press.ts, decision 29; WP7 review 3, M2): the
+ * swipeAdapter is the swipe's rule as the press's adapter (kit/pointer.ts; WP7 review 3, M2): the
  * touch is the press's from its pointerdown, before it has gone left far enough to be a swipe, so every
  * ending the press has (the window blurred, a system cancel, the link lost or the card inert, the card
  * gone, the same pointer down again) ends it, and a later move or lift of that pointer reaches nothing.

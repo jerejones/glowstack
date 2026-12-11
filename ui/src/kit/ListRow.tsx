@@ -16,7 +16,7 @@ import type { ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { Link } from '../app/Link.tsx';
 import { Icon } from './Icon.tsx';
-import { defined, Reasoned, useGated, type Gated } from './control.tsx';
+import { defined, Reasoned, useGate, type Gated } from './reason.tsx';
 import styles from './ListRow.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -38,7 +38,7 @@ export interface ListRowProps extends Gated {
 }
 
 export function ListRow({ name, sub, picture, value, arrow = true, current = false, to, onPress, density, ...gate }: ListRowProps) {
-  const { isDisabled, reason, report, guard } = useGated(gate);
+  const { isDisabled, reason } = useGate(gate);
   const body = (
     <>
       {picture && <span className={cx(styles.picture)}>{picture}</span>}
@@ -52,14 +52,14 @@ export function ListRow({ name, sub, picture, value, arrow = true, current = fal
   );
   const cls = cx(styles.row, current && styles.current, density === 'compact' && styles.compact);
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
+    <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) =>
         to !== undefined && !isDisabled ? (
           <Link to={to} className={cls} current={current} {...defined({ 'aria-describedby': describedBy })}>
             {body}
           </Link>
         ) : (
-          <AriaButton className={cls} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })} {...(current ? { 'aria-current': 'true' as const } : {})}>
+          <AriaButton className={cls} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress })} {...(current ? { 'aria-current': 'true' as const } : {})}>
             {body}
           </AriaButton>
         )

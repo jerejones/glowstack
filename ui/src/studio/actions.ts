@@ -7,9 +7,10 @@
 // sender instead (useTryEdit.ts).
 
 import { act } from '../api/client.ts';
-import { abandonEverywhere } from '../kit/press.ts';
+import { escapePress } from '../kit/pointer.ts';
 import type { Outcome } from '../api/http.ts';
-import { leave } from '../app/lock.ts';
+import type { TryOn } from '../api/model.ts';
+import { putOn as sendPutOn } from '../app/saving.ts';
 import { currentLocation, navigate } from '../app/router.ts';
 import { openPanel } from './openPanel.ts';
 import { backTo } from '../app/tryFrom.ts';
@@ -20,7 +21,7 @@ import { forOf } from './choice.ts';
 export { startTryOn } from './tryStart.ts';
 
 /**
- * discardTryOn drops everything waiting (app/lock.ts's leave: tryon.clear): Discard's press, or Escape (keys.ts). A
+ * discardTryOn drops everything waiting (tryon.clear): Discard's press, or Escape (keys.ts). A
  * try-on begun on the shows goes back to Looks on the shows, from wherever its panels and the address have gone
  * meanwhile; any other leaves /try for the studio (FX2c, TB10; tryFrom.ts). Where is read at the press: the clear's
  * answer has ended the origin with the try-on. The open panel's unsent steps are retired first; a change on its way,
@@ -28,9 +29,13 @@ export { startTryOn } from './tryStart.ts';
  */
 export function discardTryOn(): void {
   studio.setHolding(false);
+  studio.setPut(false, null);
   openPanel.leave();
   const from = tryFrom();
-  leave(() => {
+  // Leaves the address it was pressed on, and no other: a link opened meanwhile is the screen's to handle.
+  const at = currentLocation().path;
+  void act('tryon.clear', {}).outcome.then((out) => {
+    if (out.kind !== 'done' || currentLocation().path !== at) return;
     const to = backTo(from, currentLocation().parts, forOf(studio.get().places));
     if (to !== null) navigate(to, { replace: true });
   });
@@ -40,11 +45,17 @@ export function discardTryOn(): void {
 /**
  * takeOff takes a look off the house (D3a): everywhere, or from one place, a zone or a group ("Take off here", "Take
  * off on Shed": the server takes it off every place of it the look is on). One completed press: Delete on the
- * look's own chosen row, or an item of its menu. A house command, not private work: it is not held by the
- * try-on's lock, and an edit of the look waiting here keeps what it changes (the server's, decision 28's edit).
+ * look's own chosen row, or an item of its menu.
  */
 export function takeOff(look: string, place: string | null): Promise<Outcome> {
-  // A press that removes a member of the stack, or changes it, ends every press at its source first (decision 31).
-  abandonEverywhere();
+  // Taking a member off the stack ends every press under way first.
+  escapePress();
   return act('look.take_off', { look, ...(place ? { place } : {}) }).outcome;
+}
+
+/** putOn puts the try-on shown on the house (saving.ts): busy from the press until its answer, then its line if any. */
+export function putOn(shown: TryOn, only = false): void {
+  if (studio.get().putting) return;
+  studio.setPut(true, null);
+  void sendPutOn(shown, only).then((line) => studio.setPut(false, line));
 }

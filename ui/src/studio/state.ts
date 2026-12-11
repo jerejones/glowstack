@@ -38,15 +38,18 @@ export interface StudioState {
   askSends: boolean;
   /** The settings' group open (FX2d): the column keeps it when another row is chosen; back to the look's own when it closes. */
   group: 'own' | 'travel' | 'every';
+  /** Put on: sent and unanswered, and the line of its last answer when it did not go on. */
+  putting: boolean;
+  putError: string | null;
 }
 
-let state: StudioState = { where: 'none', places: null, menu: null, adding: false, holding: false, sub: null, walk: null, askSends: false, group: 'own' };
+let state: StudioState = { where: 'none', places: null, menu: null, adding: false, holding: false, sub: null, walk: null, askSends: false, group: 'own', putting: false, putError: null };
 const listeners = new Set<() => void>();
 let travels: (() => void) | null = null;
 
 function set(next: Partial<StudioState>) {
   const merged = { ...state, ...next };
-  if (merged.where === state.where && merged.places === state.places && merged.menu === state.menu && merged.adding === state.adding && merged.holding === state.holding && merged.sub === state.sub && merged.walk === state.walk && merged.askSends === state.askSends && merged.group === state.group) return;
+  if (merged.where === state.where && merged.places === state.places && merged.menu === state.menu && merged.adding === state.adding && merged.holding === state.holding && merged.sub === state.sub && merged.walk === state.walk && merged.askSends === state.askSends && merged.group === state.group && merged.putting === state.putting && merged.putError === state.putError) return;
   state = merged;
   for (const fn of listeners) fn();
 }
@@ -63,6 +66,7 @@ export const studio = {
   setAdding: (adding: boolean) => set({ adding }),
   setAskSends: (askSends: boolean) => set({ askSends }),
   setGroup: (group: StudioState['group']) => set({ group }),
+  setPut: (putting: boolean, putError: string | null) => set({ putting, putError }),
   /** The panel's Travels brought into view (FX2b, SB8): the travel's label on the house asks it; the panel open answers. */
   toTravels: () => travels?.(),
   onTravels(fn: () => void): () => void {

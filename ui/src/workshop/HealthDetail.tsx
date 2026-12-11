@@ -14,7 +14,6 @@
 // its strips are "Strips it feeds", with "Light state unknown": nothing here
 // says they are dark.
 
-import { Subject } from '../kit/subject.ts';
 import { useState } from 'react';
 import { Button } from 'react-aria-components';
 import { Link } from '../app/Link.tsx';
@@ -156,9 +155,7 @@ function RowView({ row, open, onToggle, site }: { row: Row; open: boolean; onTog
         <div id={id} className={styles.rowBody}>
           <Lines lines={row.lines} stripLinks={stripLinks} moreTo={c ? wiringFor({ controller: c.id }) : undefined} />
           {c && (c.can_mark || c.expected) && (
-            <Subject key={c.id} kind="controller" id={c.id}>
-              <MarkSwitch controller={c} />
-            </Subject>
+            <MarkSwitch key={c.id} controller={c} />
           )}
           {c && (
             <Link to={wiringFor({ controller: c.id })} className={cx(text.b, styles.seeIt)}>

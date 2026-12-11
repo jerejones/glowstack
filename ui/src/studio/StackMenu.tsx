@@ -9,8 +9,7 @@
 // trigger; nor the kit's AnchoredMenu, whose items are a group of buttons
 // that assistive technology is not told are a menu's. Here the list is a
 // menu and each item a menu item (their roles), still real buttons, so a
-// key's press on one is that key's own (the guard's rule for a key,
-// control.tsx); Up, Down, Home and End move among them; Escape or a press
+// key's press on one is that key's own; Up, Down, Home and End move among them; Escape or a press
 // outside closes it (onClose).
 //
 // Where it opens (SB1): when the chosen place is one column of the chosen
@@ -22,7 +21,7 @@
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { Dialog, Popover } from 'react-aria-components';
 import { GateRegion } from '../app/LightsGate.tsx';
-import { Guarded, useGated, type Gated } from '../kit/control.tsx';
+import { useGate, type Gated } from '../kit/reason.tsx';
 import styles from './StackMenu.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -44,10 +43,9 @@ export function StackMenu({ label, title, items, onAction, onClose, anchor, besi
   /** The chosen place's cell in the chosen row, when it is one column there: the menu opens beside it instead. */
   beside: RefObject<Element | null> | null;
 }) {
-  const { report, guard, inert } = useGated(gate);
-  // What it reports, in its render (committed.ts): each event of a press runs the one committed then.
-  const close = report('close', onClose);
-  const action = report('action', onAction);
+  const { inert } = useGate(gate);
+  const close = onClose;
+  const action = onAction;
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     list.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
@@ -65,7 +63,6 @@ export function StackMenu({ label, title, items, onAction, onClose, anchor, besi
   };
   const at = beside?.current?.isConnected ? beside : anchor;
   return (
-    <Guarded guard={guard}>
       <Popover
         triggerRef={at}
         isOpen
@@ -92,6 +89,5 @@ export function StackMenu({ label, title, items, onAction, onClose, anchor, besi
           </GateRegion>
         </Dialog>
       </Popover>
-    </Guarded>
   );
 }

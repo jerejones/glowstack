@@ -33,7 +33,6 @@ import { apiURL, pageAPIBase } from '../api/base.ts';
 import { lightOf } from '../api/site.ts';
 import type { Light as WireLight } from '../api/types.gen.ts';
 import type { Light, Site, Strip } from '../api/model.ts';
-import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { Link } from '../app/Link.tsx';
@@ -54,7 +53,7 @@ import { aboutPlace, hereWords, lightAt, rungIndex, sample, stripOf, tapped } fr
 import { CHECKING, useClaim } from '../app/claim.ts';
 import { placeLine } from '../app/why.ts';
 import type { Outcome } from '../api/http.ts';
-import { outcomeText } from '../app/edits.ts';
+import { outcomeText } from '../app/saving.ts';
 import { useNow } from '../app/useNow.ts';
 import { thumbFor } from './Tonight.tsx';
 import { FULL, timeLeft } from '../app/tonight.ts';
@@ -62,7 +61,6 @@ import { clock } from '../words.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useFitStage } from './useFitStage.ts';
 import { usePinnedHeight } from './pinned.ts';
-import { useHeld } from '../app/pressHold.ts';
 import { kindStrips, placeKinds } from '../app/keyKinds.ts';
 import { Failed } from '../app/Failed.tsx';
 import { useSite } from '../app/useSite.ts';
@@ -171,8 +169,7 @@ const PLACE_FLOOR = 72;
 export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { place?: string; strip?: string | undefined; pixel?: number | null }) {
   const site = useSite();
   const house = useTopic('house');
-  // The looks on the house as they were when a press began, until the lift (FX1c, review 2, R2-M2; app/pressHold.ts).
-  const heldLooks = useHeld(house?.looks);
+  const heldLooks = house?.looks;
   const library = useTopic('looks');
   const stripStates = useTopic('strips');
   const now = useNow();
@@ -186,9 +183,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   useTitle(typeof light === 'string' ? SAY.noLightTitle : lightTitle);
 
   // What the place gives is the server's claim for the house as it is now (claim.ts), never worked out here.
-  // As it was when a press began, until the lift (FX1c, review 2, R2-M2; app/pressHold.ts): a claim's words change the
-  // looks' rows and the place's line, so their heights.
-  const claim = useHeld(useClaim(site ? claimQuery(site, asked, pixel, light) : null));
+  const claim = useClaim(site ? claimQuery(site, asked, pixel, light) : null);
   // What must be whole above the tab bar as the sheet opens (FX1c, PT3), marked data-fit-end by PlaceActions: White
   // and Dark with a look on the place, "Choose a look" with none; one light's screen marks neither, and its picture
   // keeps its height. The picture's floor here is lower than Tonight's (PLACE_FLOOR).
@@ -278,17 +273,15 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
       {/* Where the picture starts: the fit's anchor, drawn whether the picture is or not (useFitStage, drop). */}
       <div data-fit-anchor />
       {!drop && <HouseStage shell="phone" stageHeight={stageHeight} keyKinds={keyKinds} chosen={spans.length > 0 ? spans : null} onPick={onPick} place={{ press: (id) => go(pathTo('place', { place: id })) }} />}
-      {/* The place's actions are its subject's (decision 31's addendum, item 1): another place is another instance of
-          them, with its own presses and lines, while the house's picture above stays (P5). */}
-      <Subject kind="place" id={place}>
-        <PlaceActions {...{ site, strip, rung, lightInfo, title, about, rows, lookClaim, why, line, isStrip, name, go, library, left }} />
-      </Subject>
+      {/* Another place is another instance of its actions, with its own presses and lines, while the house's picture above stays (P5). */}
+      <PlaceActions key={place} {...{ place, site, strip, rung, lightInfo, title, about, rows, lookClaim, why, line, isStrip, name, go, library, left }} />
     </div>
   );
 }
 
 /** What a place's screen acts with, for the place open here: its quick lights, Take off here, its light field. */
-function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookClaim, why, line, isStrip, name, go, library, left }: {
+function PlaceActions({ place, site, strip, rung, lightInfo, title, about, rows, lookClaim, why, line, isStrip, name, go, library, left }: {
+  place: string;
   site: Site;
   strip: Strip | null;
   rung: number;
@@ -306,7 +299,6 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
   /** When a look on the house ends, in Tonight's words, or null (FX1, D12). */
   left: (id: string) => string | null;
 }) {
-  const { id: place } = useSubjectOf(['place'], 'PlaceActions');
   const [quickFor, setQuickFor] = useState<For>(lastFor);
   const [quick, setQuick] = useState<{ busy: 'white' | 'dark' | null; error: string | null }>({ busy: null, error: null });
   // A take-off that did not take, said by the place, not by its row: a row whose look another hand took off leaves
@@ -450,11 +442,9 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
               </span>
               {/* Every look on the place can be taken off it here, underneath ones too (FX1b, P43). */}
               {!lightInfo && (
-                // Each look's Take off here is that look's, in this place (both subjects open: the place, then the look).
+                // Each look's Take off here is that look's, in this place.
                 <span className={cx(styles.takeOff)} data-fit-keep={i === 0 || undefined}>
-                  <Subject kind="look" id={r.id}>
-                    <TakeOffHere lookName={r.name} placeName={name} onAnswer={setOffError} />
-                  </Subject>
+                  <TakeOffHere key={r.id} look={r.id} place={place} lookName={r.name} placeName={name} onAnswer={setOffError} />
                 </span>
               )}
             </li>
@@ -543,10 +533,8 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
   );
 }
 
-/** Take off here: the look open here, taken off the place open around it; what did not take is said by the place (onAnswer). */
-function TakeOffHere({ lookName, placeName, onAnswer }: { lookName: string; placeName: string; onAnswer: (error: string | null) => void }) {
-  const { id: look } = useSubjectOf(['look'], 'TakeOffHere');
-  const { id: place } = useSubjectOf(['place'], 'TakeOffHere');
+/** Take off here: a look, taken off a place; what did not take is said by the place (onAnswer). */
+function TakeOffHere({ look, place, lookName, placeName, onAnswer }: { look: string; place: string; lookName: string; placeName: string; onAnswer: (error: string | null) => void }) {
   const [busy, setBusy] = useState(false);
   const takeOffHere = () => {
     setBusy(true);

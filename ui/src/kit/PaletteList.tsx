@@ -23,7 +23,7 @@ import { Icon } from './Icon.tsx';
 import { IconButton } from './IconButton.tsx';
 import { Ribbon } from './Ribbon.tsx';
 import type { RGB } from './ledColor.ts';
-import { defined, Reasoned, useGated, type Gated } from './control.tsx';
+import { defined, Reasoned, useGate, type Gated } from './reason.tsx';
 import { vars } from '../styles/vars.ts';
 import styles from './PaletteList.module.css';
 import { cx } from '../styles/cx.ts';
@@ -65,12 +65,12 @@ export interface PaletteListProps extends Gated {
 }
 
 export function PaletteList({ label, palettes, value, favorites, onChange, onFavorite, own, lookColors, disabled, ...gate }: PaletteListProps) {
-  const { isDisabled, reason, report, guard } = useGated({ disabled, ...gate });
+  const { isDisabled, reason } = useGate({ disabled, ...gate });
   const named = ordered(palettes, favorites);
   const list: Palette[] = own ? [{ id: OWN, name: OWN_PALETTE, stops: [...own] }, ...named] : named;
   const chosen = named.find((p) => isPalette(p, value))?.id ?? (own ? OWN : '');
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
+    <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) => (
         <div className={styles.grid} style={vars({ '--n': list.length })}>
           <ToggleButtonGroup
@@ -81,11 +81,10 @@ export function PaletteList({ label, palettes, value, favorites, onChange, onFav
             disallowEmptySelection
             selectedKeys={chosen ? [chosen] : []}
             isDisabled={isDisabled}
-            // Reported in the render: a choice runs the handler committed at its event, with the option it pressed (committed.ts).
-            onSelectionChange={report('change', (keys: Set<Key>) => {
+            onSelectionChange={(keys: Set<Key>) => {
               const [k] = keys;
               if (k !== undefined && k !== OWN) onChange?.(String(k));
-            })}
+            }}
             {...defined({ 'aria-describedby': describedBy })}
           >
             {list.map((p) => (

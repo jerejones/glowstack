@@ -12,7 +12,6 @@
 
 import { act } from '../../api/client.ts';
 import { Button } from '../../kit/Button.tsx';
-import { Subject, useSubjectOf } from '../../kit/subject.ts';
 import { lightsOut, outsMore, retryWords } from './cal.ts';
 import { useOutcome } from './Parts.tsx';
 import { useWaiting } from './readback.ts';
@@ -21,9 +20,8 @@ import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
 
-/** One light recorded as out: its words and its button. Under its subject, "controller:index". */
-function WorksAfterAll({ says, rev, shell }: { says: string; rev: number; shell: 'phone' | 'desktop' }) {
-  const { id } = useSubjectOf(['callight'], 'WorksAfterAll');
+/** One light recorded as out: its words and its button. id is "controller:index". */
+function WorksAfterAll({ id, says, rev, shell }: { id: string; says: string; rev: number; shell: 'phone' | 'desktop' }) {
   const { busy, error, refused, run } = useOutcome();
   const waiting = useWaiting(); // a save's outcome not known: what acts on the session as it was waits (FX3b review 2, M1)
   const works = () => act('cal.restore', { out: id, expect: { rev } });
@@ -52,9 +50,7 @@ export function LightsOut({ shell }: { shell: 'phone' | 'desktop' }) {
       <ul className={styles.rows}>
         {rows.map((r) => (
           <li key={r.key}>
-            <Subject kind="callight" id={r.key}>
-              <WorksAfterAll says={r.says} rev={s.rev} shell={shell} />
-            </Subject>
+            <WorksAfterAll id={r.key} says={r.says} rev={s.rev} shell={shell} />
           </li>
         ))}
       </ul>

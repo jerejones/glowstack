@@ -56,7 +56,7 @@ export function FindStrip({ site, onChoose, lift = true, className }: { site: Si
         }
       }}>
       <TextField label={FIND.label} placeholder={FIND.label} icon="search" value={typed} onChange={setTyped} inputRef={field}
-        {...(first ? { onEnter: () => choose(first.strip), enterOffer: first.strip } : {})} />
+        {...(first ? { onEnter: () => choose(first.strip) } : {})} />
       {typed.trim() !== '' && (
         <ul ref={list} className={styles.found} aria-label={`${FIND.label}: what it found`}>
           {found.map((f) => (

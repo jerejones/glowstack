@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { down, inert, lift, move, swipeAdapter, type Down, type SwipeCtx } from './swipe.ts';
-import type { Effect } from '../kit/press.ts';
+import type { Effect } from '../kit/pointer.ts';
 
 const touch = (over: Partial<Down> = {}): Down => ({ id: 1, x: 200, y: 300, mouse: false, owned: false, inert: false, ...over });
 /** drag runs a touch from its start through (x, y) points, and says whether its lift at the last takes the look off a 360 px card. */

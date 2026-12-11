@@ -12,7 +12,6 @@
 // comes after the screen in reading order, so the screen is the first
 // thing the keyboard and a screen reader reach.
 
-import { Subject } from '../kit/subject.ts';
 import { TryItem } from './settings/TryItem.tsx';
 import { Suspense, useEffect, type ReactNode } from 'react';
 import { useTopic } from '../api/useTopic.ts';
@@ -209,9 +208,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
                 <FailSurface sheet>
                 <Suspense fallback={<Shape kind="list" />}>
                   {/* The sentence resolved (the one named, or the first), its boundary above what is typed (decision 31's addendum, item 2). */}
-                  <TryItem named={m.query.item}>
-                    <TimeRows />
-                  </TryItem>
+                  <TryItem named={m.query.item}>{(item) => <TimeRows item={item} />}</TryItem>
                 </Suspense>
                 </FailSurface>
               </Sheet>
@@ -246,10 +243,8 @@ export function PhoneShell({ loc }: { loc: Location }) {
           const id = m.params.look ?? '';
           screen = (
             <Suspense fallback={<Shape kind="task" />}>
-              {/* The same boundary as Adjust's own route, so opening Stays on over it does not remount it (decision 31). */}
-              <Subject kind="look" id={id}>
-                <Adjust />
-              </Subject>
+              {/* The same key as Adjust's own route, so opening Stays on over it does not remount it. */}
+              <Adjust key={id} id={id} />
             </Suspense>
           );
           sheet = (
@@ -258,9 +253,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
                 <Sheet title={page.heading} onClose={close}>
                   <FailSurface sheet>
                   <Suspense fallback={<Shape kind="list" />}>
-                    <Subject kind="look" id={id}>
-                      <StaysOnRows />
-                    </Subject>
+                    <StaysOnRows key={id} id={id} />
                   </Suspense>
                   </FailSurface>
                 </Sheet>
@@ -301,10 +294,8 @@ export function PhoneShell({ loc }: { loc: Location }) {
           const id = m.params.look ?? '';
           screen = (
             <Suspense fallback={<Shape kind="task" />}>
-              {/* One look per instance (decision 31): another look's Adjust is another Adjust, with its own sender. */}
-              <Subject kind="look" id={id}>
-                {m.route.name === 'look' ? <Adjust /> : <EyesUp />}
-              </Subject>
+              {/* One look per instance: another look's Adjust is another Adjust, with its own sender. */}
+              {m.route.name === 'look' ? <Adjust key={id} id={id} /> : <EyesUp key={id} id={id} />}
             </Suspense>
           );
           break;
@@ -313,16 +304,12 @@ export function PhoneShell({ loc }: { loc: Location }) {
           const id = m.params.look ?? '';
           screen = (
             <Suspense fallback={<Shape kind={m.route.phoneShape} />}>
-              <Subject kind="look" id={id}>
-                {m.route.name === 'look-more' ? (
-                  <MoreSettings />
-                ) : (
-                  // Then the setting, its name and band (a band's color is a position: a change of it is another screen).
-                  <Subject kind="setting" id={`${m.query.name ?? ''}&${m.query.band ?? ''}`}>
-                    <SettingScreen name={m.query.name ?? ''} band={m.query.band} />
-                  </Subject>
-                )}
-              </Subject>
+              {m.route.name === 'look-more' ? (
+                <MoreSettings key={id} id={id} />
+              ) : (
+                // Keyed by the look, the setting and its band (a band's color is a position: a change of it is another screen).
+                <SettingScreen key={`${id}&${m.query.name ?? ''}&${m.query.band ?? ''}`} id={id} name={m.query.name ?? ''} band={m.query.band} />
+              )}
             </Suspense>
           );
           break;
@@ -331,15 +318,15 @@ export function PhoneShell({ loc }: { loc: Location }) {
           // A try-on's settings (WP7 review 1, N1): the same screens, cool, sent to the try-on alone.
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              {/* The sentence's item, once "named or first" is resolved (TryItem), then the setting inside it (decision 31). */}
+              {/* The sentence's item, once "named or first" is resolved (TryItem), then the setting for it. */}
               <TryItem named={m.query.item}>
-                {m.route.name === 'try-more' ? (
-                  <TryMoreSettings />
-                ) : (
-                  <Subject kind="setting" id={`${m.query.name ?? ''}&${m.query.band ?? ''}`}>
-                    <TrySettingScreen name={m.query.name ?? ''} band={m.query.band} />
-                  </Subject>
-                )}
+                {(item) =>
+                  m.route.name === 'try-more' ? (
+                    <TryMoreSettings item={item} />
+                  ) : (
+                    <TrySettingScreen key={`${m.query.name ?? ''}&${m.query.band ?? ''}`} item={item} name={m.query.name ?? ''} band={m.query.band} />
+                  )
+                }
               </TryItem>
             </Suspense>
           );
@@ -389,15 +376,11 @@ export function PhoneShell({ loc }: { loc: Location }) {
           const form = m.route.name === 'try-place' ? 'try' : m.route.name === 'house-places' ? 'tonight' : 'look';
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              {/* What it moves is a subject (decision 31's addendum): the sentence resolved, or the look on the house. */}
+              {/* What it moves: the sentence resolved, or the look on the house. */}
               {form === 'try' ? (
-                <TryItem named={m.query.item}>
-                  <PlacePicker form="try" />
-                </TryItem>
+                <TryItem named={m.query.item}>{(item) => <PlacePicker form="try" id={item} />}</TryItem>
               ) : form === 'look' ? (
-                <Subject kind="look" id={m.params.look ?? ''}>
-                  <PlacePicker form="look" />
-                </Subject>
+                <PlacePicker key={m.params.look ?? ''} form="look" id={m.params.look ?? ''} />
               ) : (
                 <PlacePicker form="tonight" />
               )}

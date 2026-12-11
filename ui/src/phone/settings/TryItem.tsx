@@ -2,18 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The try-on's settings screens open their sentence's item as their
-// subject (decision 31) once "the one named, or the first" is resolved:
-// an omitted item is a selector, not an identity, so the boundary sits
-// here, below that choice. When the first sentence changes, the screen is
-// a new instance with its own sender; one that waits for the try-on opens
-// '' and sends nothing (useTryScreen refuses with no sentence).
+// The try-on's settings screens are for one sentence: the one named, or the
+// first. Its children are drawn for that item, keyed by it, so when the first
+// sentence changes the screen is a new one with its own sender. One that waits
+// for the try-on gets '' and sends nothing (useTryScreen refuses with no sentence).
 
-import { useRef, type ReactNode } from 'react';
-import { useShownTryOn } from '../../app/putting.ts';
-import { useKeepFocus } from '../../kit/members.ts';
-import { Subject } from '../../kit/subject.ts';
-import styles from './TryItem.module.css';
+import { Fragment, type ReactNode } from 'react';
+import { useShownTryOn } from '../../app/saving.ts';
 
 /**
  * tryItemOf is the item a try-on settings screen is for: the one named, or with none named the first; '' while
@@ -24,23 +19,7 @@ export function tryItemOf(shown: { looks?: readonly { item: string }[] | null } 
   return shown?.looks?.[0]?.item ?? '';
 }
 
-export function TryItem({ named, children }: { named: string | undefined; children: ReactNode }) {
-  const shown = useShownTryOn();
-  const item = tryItemOf(shown, named);
-  // Focus after a remount (K2b, item 6): the memory of where the keyboard was is kept here, above the boundary, so
-  // when the resolved sentence changes under it, the keyboard lands on the replacement's heading; never taken from
-  // elsewhere (only when focus was inside and the remount took it).
-  const outer = useRef<HTMLDivElement | null>(null);
-  useKeepFocus(outer, item, () => {
-    // Its own heading (a settings screen's), or the heading of the sheet or screen it is drawn in (For how long's).
-    const el = outer.current;
-    return el?.querySelector<HTMLElement>('[data-heading], h1, h2') ?? el?.closest('dialog, [role="dialog"], main')?.querySelector<HTMLElement>('[data-heading], h1, h2');
-  });
-  return (
-    <div ref={outer} className={styles.item}>
-      <Subject kind="item" id={item}>
-        {children}
-      </Subject>
-    </div>
-  );
+export function TryItem({ named, children }: { named: string | undefined; children: (item: string) => ReactNode }) {
+  const item = tryItemOf(useShownTryOn(), named);
+  return <Fragment key={item}>{children(item)}</Fragment>;
 }

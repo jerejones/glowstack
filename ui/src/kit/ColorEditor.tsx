@@ -19,7 +19,7 @@
 //     and that line are gone.
 //
 // The value is the engine's ("#ff0000/1a", ledColor.ts). It feeds one
-// setting (setting.ts): a press on the wheel or the strip gives each
+// setting (useDragValue.ts): a press on the wheel or the strip gives each
 // movement and then the end, each through a setting of its part made whole;
 // a press of a swatch is one completed change.
 
@@ -28,8 +28,8 @@ import { Wheel } from './Wheel.tsx';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
 import { Swatches, WMark, type Swatch } from './Settings.tsx';
 import { colorWords, formatLed, fromWheel, onScreen, parseLed, toWheel, usesWhite, WARM, warmPercent, withWarm, type LedColor, type RGB, type WheelPoint, led } from './ledColor.ts';
-import type { Gated } from './control.tsx';
-import { derive, type Setting } from './setting.ts';
+import type { Gated } from './reason.tsx';
+import { mapFeed, type Feed } from './useDragValue.ts';
 import styles from './ColorEditor.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -79,10 +79,10 @@ export function wordsFor(c: LedColor, swatches: readonly ColorSwatch[] = SWATCHE
 export interface ColorEditorProps extends Gated {
   value: string;
   /**
-   * What it feeds (setting.ts): the wheel's and the warm-white strip's presses give the whole color, each
+   * What it feeds (useDragValue.ts): the wheel's and the warm-white strip's presses give the whole color, each
    * through a setting of its own part; a swatch, a key's step and a typed color are completed changes.
    */
-  setting?: Setting<string> | undefined;
+  setting?: Feed<string> | undefined;
   /** Above the words: the look playing in this color (the screen's). */
   strip?: ReactNode;
   /** The wheel's drawn size. */
@@ -111,11 +111,11 @@ export function ColorEditor({ value, setting, strip, wheelSize = 264, ...gate }:
     () =>
       setting
         ? {
-            wheel: derive<string, WheelPoint>(setting, (p) => {
+            wheel: mapFeed<string, WheelPoint>(setting, (p) => {
               if (p.sat > 0) hue.current = p.hue;
               return formatLed({ rgb: fromWheel(p), w: now.current.w });
             }),
-            warm: derive<string, number>(setting, (n) => formatLed(withWarm(now.current, n))),
+            warm: mapFeed<string, number>(setting, (n) => formatLed(withWarm(now.current, n))),
           }
         : null,
     [setting],
@@ -137,7 +137,7 @@ export function ColorEditor({ value, setting, strip, wheelSize = 264, ...gate }:
           const sw = SWATCHES.find((s) => s.id === id);
           const v = sw && parseLed(sw.value);
           if (!v) return;
-          setting?.complete(formatLed(sw.id === 'warm' ? v : { rgb: v.rgb, w: c.w }));
+          setting?.commit(formatLed(sw.id === 'warm' ? v : { rgb: v.rgb, w: c.w }));
         }}
         {...gate}
       />

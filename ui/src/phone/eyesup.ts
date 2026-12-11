@@ -22,7 +22,7 @@
 // every other one goes as it moves.
 
 import type { Setting } from '../api/model.ts';
-import type { Adapter, Effect } from '../kit/press.ts';
+import type { Adapter, Effect } from '../kit/pointer.ts';
 import { read, releaseOnly, rowFor, scale, speedAt, speedPos, speedScale, type Row } from '../kit/settings.ts';
 import { speedWords } from '../kit/units.ts';
 import { round, writeDuration, writeRate, writeSpeed } from '../kit/quantity.ts';
@@ -188,7 +188,7 @@ export interface EyesDrag {
 }
 
 /**
- * eyesAdapter is Eyes up's surface as the press's adapter (press.ts, decision 29): one press feeds two
+ * eyesAdapter is Eyes up's surface as the press's adapter (kit/pointer.ts): one press feeds two
  * settings, brightness (0, up and down) and speed (1, side to side), chosen once the drag has gone far
  * enough to say which (axisOf); both end with the press, before the axis is decided as much as after.
  * A drag that is decided captures the pointer and is no arrow's press ('dragged', drawn by the screen).

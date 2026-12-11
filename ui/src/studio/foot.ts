@@ -9,8 +9,6 @@
 export interface FootFacts {
   /** How many looks wait to be put on (an edit counts once it exists). */
   waiting: number;
-  /** A first change is unanswered (decision 28: it may yet make an edit). */
-  pending: boolean;
   /** The panel's look is on the house (a chosen row, or an edit of one): Take off is offered. */
   onHouse: boolean;
   /** Where Put on is: as ever, on its way, checking, not on, refused, or after a restart. */
@@ -47,13 +45,13 @@ export function footOf(f: FootFacts): Foot {
   const waiting = f.waiting > 0;
   const notice = f.put === 'checking' || f.put === 'notOn' || f.put === 'refused' || f.put === 'restarted' ? f.put : null;
   return {
-    note: waiting || f.pending ? null : f.onHouse ? 'triedFirstTakeOff' : 'triedFirst',
+    note: waiting ? null : f.onHouse ? 'triedFirstTakeOff' : 'triedFirst',
     sends: !waiting ? 'none' : f.waiting === 1 ? 'one' : 'list',
     add: waiting,
     notice: waiting ? notice : null,
     dark: waiting && f.dark,
     takeOff: f.onHouse,
-    discard: waiting || f.pending,
+    discard: waiting,
     putOn: waiting,
     putOnHeld: waiting && f.held,
   };

@@ -17,14 +17,12 @@
 // Disabled, the thumb goes flat and the number steps down; last known
 // (the link lost) is the same, with the gate's reason.
 
-import { useAdjustment } from './useAdjustment.ts';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { usePointerDrag } from './usePointerDrag.ts';
-import type { Point } from './arbiter.ts';
-import type { Setting } from './setting.ts';
+import { usePointerDrag, type Point } from './usePointerDrag.ts';
+import type { Feed } from './useDragValue.ts';
 import { Button as AriaButton } from 'react-aria-components';
 import { NumberEditor } from './Settings.tsx';
-import { defined, Reasoned, useGated, type Gated } from './control.tsx';
+import { defined, Reasoned, useGate, type Gated } from './reason.tsx';
 import { vars } from '../styles/vars.ts';
 import styles from './Dial.module.css';
 import text from '../styles/type.module.css';
@@ -34,8 +32,8 @@ export interface DialProps extends Gated {
   label: string;
   /** Degrees, 0 to 359. */
   value: number;
-  /** What it feeds (setting.ts): a press's angles, delivered by the press; a key's step and a typed angle, completed changes. */
-  setting?: Setting<number> | undefined;
+  /** What it feeds: a drag's angles; a key's step and a typed angle, as whole changes. */
+  setting?: Feed<number> | undefined;
   /** What 0° points at on this house: "0° points at the back yard". */
   zero?: string | undefined;
 }
@@ -50,7 +48,7 @@ export function angleAt(dx: number, dy: number): number {
 const TICKS = Array.from({ length: 12 }, (_, i) => i * 30);
 
 export function Dial({ label, value, setting, zero, ...gate }: DialProps) {
-  const { isDisabled, reason, why, report, claim, touched, guard } = useGated(gate);
+  const { isDisabled, inert, reason, why } = useGate(gate);
   const [typing, setTyping] = useState(false);
   const [dragging, setDragging] = useState(false);
   const face = useRef<HTMLDivElement>(null);
@@ -61,8 +59,6 @@ export function Dial({ label, value, setting, zero, ...gate }: DialProps) {
     was.current = typing;
   }, [typing]);
   const deg = wrap(value);
-  // One visit's keys are one undo step (decision 36): the dial's field is its root; a turn is a drag of its own.
-  const adjust = useAdjustment(setting?.things ?? []);
 
   const at = (p: Point) => {
     const r = face.current!.getBoundingClientRect();
@@ -72,13 +68,10 @@ export function Dial({ label, value, setting, zero, ...gate }: DialProps) {
   // down scrolls and turns nothing; a tap turns the dial to it; a finger
   // that starts sideways, or a mouse, turns it as it goes.
   const drag = usePointerDrag({
-    claim,
-    touched,
-    settings: setting ? [setting] : [],
+    inert,
+    values: setting ? [setting] : [],
     view: (v) => setDragging(v === 'dragging'),
     ended: () => setDragging(false),
-    // A turn or a tap that changes it ends its adjustment, told just before its first value (press.ts, gives).
-    gives: () => adjust.drag(),
     act: (a, p) => {
       const v = at(p);
       if (a === 'start') return { effects: [{ do: 'view', view: 'dragging' }, { do: 'give', value: v, end: false }] };
@@ -87,7 +80,7 @@ export function Dial({ label, value, setting, zero, ...gate }: DialProps) {
     },
   });
 
-  const complete = report('complete', (v: number) => setting?.complete(v, adjust.step()));
+  const complete = (v: number) => setting?.commit(v);
   const key = (e: KeyboardEvent) => {
     const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 15, PageDown: -15 }[e.key];
     const next = e.key === 'Home' ? 0 : step !== undefined ? wrap(deg + step) : null;
@@ -109,24 +102,21 @@ export function Dial({ label, value, setting, zero, ...gate }: DialProps) {
           if (n < 0 || n > 359) return { error: 'From 0 to 359' };
           return { value: n };
         }}
-        onApply={report('typed', (n: number) => {
-          setting?.complete(n);
+        onApply={(n: number) => {
+          setting?.commit(n);
           setTyping(false);
-        })}
+        }}
         onCancel={() => setTyping(false)}
       />
     );
 
   const rad = (deg * Math.PI) / 180;
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard}>
+    <Reasoned reason={reason} disabled={isDisabled}>
       {(describedBy) => (
-        <div className={cx(styles.field, isDisabled && styles.off)} {...adjust.root}>
+        <div className={cx(styles.field, isDisabled && styles.off)}>
           <div
-            ref={(node) => {
-              face.current = node;
-              drag.ref(node);
-            }}
+            ref={face}
             className={styles.dial}
             data-drag
             style={vars({ '--x': Math.sin(rad), '--y': -Math.cos(rad), '--deg': `${deg}deg` })}

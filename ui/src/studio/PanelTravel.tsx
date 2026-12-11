@@ -25,14 +25,12 @@ import { act } from '../api/client.ts';
 import type { Site } from '../api/model.ts';
 import type { StageAPI } from '../app/HouseStage.tsx';
 import { Button } from '../kit/Button.tsx';
-import { useSubjectOf } from '../kit/subject.ts';
 import { humanize } from '../kit/labels.ts';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { TravelTiles, Token } from '../kit/Settings.tsx';
 import { TextField } from '../kit/TextField.tsx';
-import { outcomeText, saveTravelHeld, useEdits } from '../app/edits.ts';
-import { lockedFor, useLock } from '../app/lock.ts';
-import type { EditSet } from './useTryEdit.ts';
+import { outcomeText } from '../app/saving.ts';
+import type { EditSet, Open } from './useTryEdit.ts';
 import { TRAVEL_ICON } from '../kit/travels.ts';
 import { deskTiles } from './deskTiles.ts';
 import { motionLine, travelSays } from './travelSays.ts';
@@ -48,6 +46,8 @@ import { cx } from '../styles/cx.ts';
 
 export interface PanelTravelProps {
   site: Site;
+  /** The panel's subject: the look on the house (its edit is item e<id>) or a new look's item. */
+  open: Open;
   /** The look's name, for what a save from the house says. */
   lookName: string;
   /** The look's values as the server has them (its `mapping` among them). */
@@ -77,13 +77,9 @@ export interface PanelTravelProps {
   onChoose: () => void;
 }
 
-export function PanelTravel({ site, lookName, speed, values, effective, tried, show, set, version, refused, disabled, house, onHouse = true, covers = null, onChoose }: PanelTravelProps) {
-  // The panel's subject (decision 31): the look on the house (its edit is item e<id>) or a new look's item. Save this
-  // travel names that item, as the subject open here has it.
-  const open = useSubjectOf(['edit', 'item'], 'PanelTravel');
+export function PanelTravel({ site, open, lookName, speed, values, effective, tried, show, set, version, refused, disabled, house, onHouse = true, covers = null, onChoose }: PanelTravelProps) {
+  // Save this travel names the panel's item.
   const item = tried ? (open.kind === 'edit' ? `e${open.id}` : open.id) : null;
-  const edits = useEdits();
-  const lock = useLock();
   const [naming, setNaming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -103,11 +99,9 @@ export function PanelTravel({ site, lookName, speed, values, effective, tried, s
   const geometry = house.stage?.geometry() ?? null;
   const lights = geometry ? { count: geometry.count, positions: geometry.positions, strip: geometry.strip } : null;
 
-  // Save commits the travel shown: it waits while a change is unanswered or a released value still waits in the
-  // sender (review 3, M2), as Put on does; from a try-on it names the try-on's version shown, so a change landing
-  // between the press and the write refuses it (decision 19). Nothing is queued to save later. A look on the house
-  // has no item to name: its save keeps the travel alone, and waits for nothing but this screen's own changes (S4).
-  const held = saveTravelHeld(edits, set.idle(), lock);
+  // Save commits the travel shown: it waits while a released value still waits in the sender (review 3, M2).
+  // Nothing is queued to save later. A look on the house has no item to name: its save keeps the travel alone (S4).
+  const held = disabled ?? (!set.idle() ? WORDS.waitForChange : null);
   const save = () => {
     const n = (naming ?? '').trim();
     if (!n) {
@@ -115,9 +109,8 @@ export function PanelTravel({ site, lookName, speed, values, effective, tried, s
       return;
     }
     if (!def || says.save === null || (says.save === 'item' && !item)) return;
-    const now = saveTravelHeld(edits, set.idle(), lockedFor());
-    if (now) {
-      setError(now);
+    if (held) {
+      setError(held);
       return;
     }
     setBusy(true);

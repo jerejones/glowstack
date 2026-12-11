@@ -13,7 +13,7 @@
 
 import { useId } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
-import { defined, Reasoned, useGated, type Gated } from './control.tsx';
+import { defined, Reasoned, useGate, type Gated } from './reason.tsx';
 import styles from './Switch.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -29,10 +29,10 @@ export interface SwitchProps extends Gated {
 }
 
 export function Switch({ label, on, onChange, words = ['Off', 'On'], labelledBy, busy = false, ...gate }: SwitchProps) {
-  const { isDisabled, reason, report, guard } = useGated({ ...gate, busy });
+  const { isDisabled, reason } = useGate(gate);
   const id = useId();
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
+    <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) => (
         <div className={cx(styles.row, isDisabled && styles.off)}>
           {!labelledBy && (
@@ -48,15 +48,12 @@ export function Switch({ label, on, onChange, words = ['Off', 'On'], labelledBy,
           <AriaButton
             className={cx(styles.switch, on && styles.on)}
             isDisabled={isDisabled}
-            // Waiting for what it asked (busy: inert, gestures.ts), said as the kit's Button says it: React Aria's
-            // pending state (aria-disabled, data-pending, and its own announcement to a focused switch), and the
-            // pending look below. A press on it then is refused visibly, not dropped by a switch that looks ready.
+            // Waiting for what it asked: React Aria's pending state (aria-disabled, data-pending, and its own
+            // announcement to a focused switch), and the pending look below.
             isPending={busy}
             aria-labelledby={labelledBy ?? id}
             {...defined({ 'aria-describedby': describedBy })}
-            // Its offer is the state it shows it will go to (committed.ts, decision 34): a press does that, even if
-            // another hand turned it while the press was down.
-            onPress={report('change', (next: boolean) => onChange?.(next), !on)}
+            onPress={() => onChange?.(!on)}
             render={(props) => <button {...props} role="switch" aria-checked={on} />}
           />
         </div>

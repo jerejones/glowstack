@@ -21,19 +21,17 @@ import { TryStrip } from './TryStrip.tsx';
 import { useLookScreen, type LookScreen } from './useLookScreen.ts';
 import { useTryScreen, type TryScreen } from './useTryScreen.ts';
 import { placesOf, SHOWN_IN_SENTENCE, type Subject } from './subject.ts';
-import { useSubjectOf } from '../../kit/subject.ts';
 import { shownOnAdjust } from '../adjust.ts';
 
-/** MoreSettings is a look's More settings: the look open here (its subject, decision 31; PhoneShell opens it). */
-export default function MoreSettings() {
-  const { id } = useSubjectOf(['look'], 'MoreSettings');
-  const d = useLookScreen();
+/** MoreSettings is a look's More settings (PhoneShell keys it by the look's id). */
+export default function MoreSettings({ id }: { id: string }) {
+  const d = useLookScreen(id);
   return <MoreBody d={d} subject={{ kind: 'look', id }} hide={d.look ? shownOnAdjust(d.look.main, d.schema) : new Set()} />;
 }
 
 /** TryMoreSettings is More settings for a sentence of this screen's try-on: the cool context, nothing sent to the house. */
-export function TryMoreSettings() {
-  const d = useTryScreen();
+export function TryMoreSettings({ item }: { item: string }) {
+  const d = useTryScreen(item);
   return <MoreBody d={d} subject={{ kind: 'try', item: d.item }} hide={new Set(SHOWN_IN_SENTENCE)} />;
 }
 
@@ -62,7 +60,6 @@ function MoreBody({ d, subject, hide }: { d: LookScreen | TryScreen; subject: Su
         reading={d.reading}
         underneath={d.underneath}
         changesLights
-        disabled={'lock' in d ? d.lock : null}
         onSet={d.set}
         onOpen={(row) => navigate(at.setting(row.key))}
       />

@@ -14,19 +14,16 @@
 
 import { useState } from 'react';
 import { act } from '../api/client.ts';
-import { refusedText } from '../app/edits.ts';
+import { refusedText } from '../app/saving.ts';
 import { useLights } from '../app/LightsGate.tsx';
 import { Switch } from '../kit/Switch.tsx';
-import { useSubjectOf } from '../kit/subject.ts';
 import { MARK, type ControllerHealth } from './health.ts';
 import styles from './Health.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
 export function MarkSwitch({ controller }: { controller: ControllerHealth }) {
-  // The controller open here (decision 31's addendum, item 1): its sites open it as their subject, and the command
-  // names it from there, never from the prop drawn beside it.
-  const { id } = useSubjectOf(['controller'], 'MarkSwitch');
+  const id = controller.id;
   const lights = useLights();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

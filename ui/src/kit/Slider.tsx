@@ -8,26 +8,23 @@
 // mark in the middle, filled from zero to the thumb, the ends named with
 // real directions ("Toward the gate", "Stopped", "Toward the shed").
 //
-// It is a native <input type="range">, so the element that takes the
-// keyboard is the visible control: the arrows step, Page Up and Down take
-// bigger steps, Home and End go to the ends. A pointer moves it through
-// the row around it (rangeInput.ts): a sideways drag or a tap, never a
-// finger scrolling the page. The input is the whole row (44 px tall on the
-// phone); its focus ring goes around the whole slider as painted, track
-// and thumb together, 3 px out, never around the row (F6.5).
+// It is React Aria's Slider for keys, focus and the mouse: the arrows step,
+// Page Up and Down take bigger steps, Home and End go to the ends. A finger
+// is the track's own (sliderTouch.ts): a sideways drag or a tap moves it,
+// up and down scroll the page (touch-action: pan-y), and nothing is sent
+// until the finger has shown which.
 //
-// Its values go to the setting the screen gives it (`setting`, setting.ts):
-// a press's steps and end, delivered by the press (press.ts), and a key's
-// step as a completed change. The slider holds no value of its own: the
-// screen passes `value` back. What a screen sends while a slider moves
-// real lights (one command in flight, at most 30 a second, the last value
-// on release) is the one sender's (api/sender.ts).
+// Its values go to `setting` (useDragValue.ts): each step of a drag, then
+// its end; a key's step is a step and an end. A release that changed
+// nothing sends nothing. The slider holds no value of its own: the screen
+// passes `value` back.
 
-import { useId, type ReactNode } from 'react';
-import { defined, Reasoned, useGated, type Gated } from './control.tsx';
-import { filled } from './range.ts';
-import { useRangeInput } from './rangeInput.ts';
-import type { Setting } from './setting.ts';
+import { useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Label, Slider as AriaSlider, SliderThumb, SliderTrack } from 'react-aria-components';
+import { defined, Reasoned, useGate, type Gated } from './reason.tsx';
+import { filled } from './units.ts';
+import type { Feed } from './useDragValue.ts';
+import { touchTrack, valueAt } from './sliderTouch.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Slider.module.css';
 import { cx } from '../styles/cx.ts';
@@ -37,8 +34,8 @@ export interface RangeProps extends Gated {
   min?: number;
   max?: number;
   step?: number;
-  /** What it feeds (setting.ts): a press's values, and a key's step. */
-  setting?: Setting<number> | undefined;
+  /** What it feeds (useDragValue.ts): a drag's steps and end, a key's step. */
+  setting?: Feed<number> | undefined;
 }
 
 export interface SliderProps extends RangeProps {
@@ -46,7 +43,7 @@ export interface SliderProps extends RangeProps {
   label: string;
   /** The value as shown, at the right of the name ("0.6 m/s, toward the shed"). */
   valueText: string;
-  /** The value as a person would say it, for assistive technology ("0.6 meters a second, toward the shed"); the shown words when they already are. */
+  /** The value as a person would say it, for assistive technology; the shown words when they already are. */
   spoken?: string | undefined;
   /** Speed: a zero mark, filled from zero to the thumb. */
   signed?: boolean;
@@ -56,43 +53,136 @@ export interface SliderProps extends RangeProps {
   aside?: ReactNode;
 }
 
+/** useValueText gives the thumb's input its spoken value (React Aria's is only a formatted number). */
+export function useValueText(text: string) {
+  const ref = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    ref.current?.setAttribute('aria-valuetext', text);
+  });
+  return ref;
+}
+
+/**
+ * useRange wires a range control (Slider, BrightnessStrip) to its setting: React Aria's onChange and onChangeEnd,
+ * which skip a release that changed nothing, and `track`, the track's props: a finger is handled here, not by React
+ * Aria, which would jump to the finger on touch-down and hold the page still.
+ */
+export function useRange({ value, min, max, step, setting }: { value: number; min: number; max: number; step: number; setting: Feed<number> | undefined }, isDisabled: boolean) {
+  const l = useRef({
+    value,
+    min,
+    max,
+    step,
+    setting,
+    isDisabled,
+    changed: false,
+    activeTouch: null as number | null,
+    stopTouch: null as (() => void) | null,
+  });
+  Object.assign(l.current, { value, min, max, step, setting, isDisabled });
+  useEffect(() => {
+    if (!isDisabled) return;
+    l.current.stopTouch?.();
+    if (l.current.changed) {
+      l.current.changed = false;
+      l.current.setting?.cancel?.();
+    }
+  }, [isDisabled]);
+  useEffect(() => () => l.current.stopTouch?.(), []);
+  return {
+    onChange(v: number) {
+      l.current.changed = true;
+      l.current.setting?.change(v);
+    },
+    onChangeEnd(v: number) {
+      const { changed, value: now } = l.current;
+      l.current.changed = false;
+      if (changed || v !== now) l.current.setting?.commit(v);
+    },
+    track: {
+      onTouchStartCapture: (e: { stopPropagation(): void }) => e.stopPropagation(),
+      onPointerDownCapture(e: ReactPointerEvent<HTMLDivElement>) {
+        if (e.pointerType !== 'touch') return;
+        e.stopPropagation();
+        if (l.current.isDisabled || l.current.activeTouch !== null) return;
+        l.current.activeTouch = e.pointerId;
+        const el = e.currentTarget;
+        const at = (x: number) => {
+          const r = el.getBoundingClientRect();
+          return valueAt(x, r.left, r.width, l.current.min, l.current.max, l.current.step);
+        };
+        const g = touchTrack(at, () => l.current.setting, () => l.current.value);
+        g.down(e.pointerId, e.clientX, e.clientY);
+        const cleanup = () => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', end);
+          window.removeEventListener('pointercancel', end);
+          if (l.current.activeTouch === e.pointerId) l.current.activeTouch = null;
+          if (l.current.stopTouch === abort) l.current.stopTouch = null;
+        };
+        const abort = () => {
+          cleanup();
+          g.cancel(e.pointerId);
+        };
+        const move = (ev: PointerEvent) => {
+          if (ev.pointerId !== e.pointerId) return;
+          if (l.current.isDisabled) {
+            abort();
+            return;
+          }
+          if (g.move(ev.pointerId, ev.clientX, ev.clientY)) {
+            try {
+              el.setPointerCapture(ev.pointerId);
+            } catch {
+              // Pointer may already be released or outside capture rules.
+            }
+          }
+        };
+        const end = (ev: PointerEvent) => {
+          if (ev.pointerId !== e.pointerId) return;
+          cleanup();
+          if (ev.type === 'pointerup' && !l.current.isDisabled) g.up(ev.pointerId, ev.clientX);
+          else g.cancel(ev.pointerId);
+        };
+        l.current.stopTouch = abort;
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', end);
+        window.addEventListener('pointercancel', end);
+      },
+    },
+  };
+}
+
 export function Slider({ label, valueText, spoken, value, min = 0, max = 100, step = 1, signed = false, ends, aside, setting, ...gate }: SliderProps) {
-  const { isDisabled, reason, report, claim, touched, guard } = useGated(gate);
-  const id = useId();
-  const { inputRef, gripProps, dragging, onInput } = useRangeInput({ min, max, step, claim, touched, report, setting });
+  const { isDisabled, reason } = useGate(gate);
+  const input = useValueText(spoken ?? valueText);
   const fill = filled(value, min, max, signed);
+  const range = useRange({ value, min, max, step, setting }, isDisabled);
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
+    <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) => (
-        <div className={cx(styles.field, isDisabled && styles.off)}>
+        <AriaSlider
+          className={cx(styles.field, isDisabled && styles.off)}
+          value={value}
+          minValue={min}
+          maxValue={max}
+          step={step}
+          isDisabled={isDisabled}
+          onChange={range.onChange}
+          onChangeEnd={range.onChangeEnd}
+        >
           <div className={styles.labelLine}>
-            <label htmlFor={id} className={styles.name}>
+            <Label className={styles.name}>
               {label}
               {aside}
-            </label>
+            </Label>
             <span className={styles.value} aria-hidden="true">
               {valueText}
             </span>
           </div>
-          <span className={cx(styles.grip)} {...gripProps}>
-          <input
-            ref={inputRef}
-            id={id}
-            type="range"
-            className={cx(styles.range, signed && styles.signed)}
-            min={min}
-            max={max}
-            step={step}
-            value={value}
-            disabled={isDisabled}
-            aria-valuetext={spoken ?? valueText}
-            data-track="slider"
-            style={vars({ '--lo': fill.lo, '--hi': fill.hi, '--zero': fill.zero })}
-            onChange={(e) => onInput(Number(e.currentTarget.value))}
-            {...defined({ 'aria-describedby': describedBy })}
-            {...(dragging ? { 'data-dragging': '' } : {})}
-          />
-          </span>
+          <SliderTrack className={cx(styles.track, signed && styles.signed)} data-track="slider" {...range.track} style={{ ...vars({ ...(signed ? { '--lo': fill.lo } : {}), '--hi': fill.hi, '--zero': fill.zero }), touchAction: 'pan-y' }}>
+            <SliderThumb className={cx(styles.thumb)} inputRef={input} style={{ touchAction: 'pan-y' }} {...defined({ 'aria-describedby': describedBy })} />
+          </SliderTrack>
           {ends && (
             <div className={cx(styles.ends, ends.length === 3 && styles.three)} aria-hidden="true">
               {ends.map((e) => (
@@ -100,9 +190,8 @@ export function Slider({ label, valueText, spoken, value, min = 0, max = 100, st
               ))}
             </div>
           )}
-        </div>
+        </AriaSlider>
       )}
     </Reasoned>
   );
 }
-

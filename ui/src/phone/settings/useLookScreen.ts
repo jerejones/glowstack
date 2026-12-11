@@ -13,7 +13,6 @@ import { store } from '../../api/store.ts';
 import type { Pattern, Setting, Site } from '../../api/model.ts';
 import { useTopic } from '../../api/useTopic.ts';
 import type { Reading } from '../../kit/seeThrough.ts';
-import { useSubjectOf } from '../../kit/subject.ts';
 import { useLookEdit, type LookEdit } from './useLookEdit.ts';
 
 export interface LookScreen extends LookEdit {
@@ -62,10 +61,9 @@ export function useSiteDoc(): { site: Site | null; siteFailed: string | null; re
   return { site, siteFailed, retry };
 }
 
-/** useLookScreen is a settings screen's view of the look open here (its subject, decision 31). */
-export function useLookScreen(): LookScreen {
-  const { id } = useSubjectOf(['look'], 'useLookScreen');
-  const edit = useLookEdit();
+/** useLookScreen is a settings screen's view of one look (the screen is keyed by its id). */
+export function useLookScreen(id: string): LookScreen {
+  const edit = useLookEdit(id);
   const house = useTopic('house');
   const { site, siteFailed, retry } = useSiteDoc();
   const look = edit.look;

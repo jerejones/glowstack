@@ -4,8 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { feet, inUnit, others, sig, speedWords, inUnits, lights, line, meters, parse, seedOf, spoken, spokenSpeed, readLength, readWhole, stepLimits, typedDecimal } from './units.ts';
-import { spokenPercent } from './range.ts';
+import { feet, inUnit, others, sig, speedWords, inUnits, lights, line, meters, parse, seedOf, spoken, spokenSpeed, readLength, readWhole, stepLimits, typedDecimal, filled, fraction, shiftStep, spokenPercent } from './units.ts';
 
 test('the three units, as the design writes them', () => {
   assert.deepEqual(inUnits(3, 60), { m: '3 m', ft: '10 ft', lights: '180 lights' });
@@ -109,4 +108,31 @@ test('a length reads first in the unit its switch names, the others beside it (F
   assert.equal(inUnit(0.25, 60, 'm'), '0.25 m');
   assert.equal(inUnit(0.5, 60, 'lights'), '30 lights');
   assert.equal(others(3, 60, 'ft'), '3 m · 180 lights');
+});
+
+test('fraction places a value along the track, clamped', () => {
+  assert.equal(fraction(50, 0, 100), 0.5);
+  assert.equal(fraction(-5, 0, 100), 0);
+  assert.equal(fraction(105, 0, 100), 1);
+  assert.equal(fraction(1, 1, 1), 0, 'an empty range');
+  assert.equal(fraction(Number.NaN, 0, 1), 0);
+});
+
+test('a plain slider fills from its start; a signed one from zero to the thumb', () => {
+  assert.deepEqual(filled(80, 0, 100, false), { lo: 0, hi: 0.8, zero: 0 });
+  assert.deepEqual(filled(1, -2, 2, true), { lo: 0.5, hi: 0.75, zero: 0.5 });
+  assert.deepEqual(filled(-2, -2, 2, true), { lo: 0, hi: 0.5, zero: 0.5 });
+  assert.deepEqual(filled(0, -2, 2, true), { lo: 0.5, hi: 0.5, zero: 0.5 }, 'stopped fills nothing');
+});
+
+test('shiftStep: Shift and an arrow is a tenth of the range, clamped; anything else is not (review 1, S2)', () => {
+  const k = (key: string, mods: Partial<{ shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }> = {}) => ({ key, shiftKey: true, ctrlKey: false, altKey: false, metaKey: false, ...mods });
+  assert.equal(shiftStep(k('ArrowLeft'), 55, 0, 100), 45);
+  assert.equal(shiftStep(k('ArrowDown'), 55, 0, 100), 45);
+  assert.equal(shiftStep(k('ArrowRight'), 55, 0, 100), 65);
+  assert.equal(shiftStep(k('ArrowUp'), 95, 0, 100), 100, 'clamped');
+  assert.equal(shiftStep(k('ArrowLeft'), 4, 0, 100), 0, 'clamped');
+  assert.equal(shiftStep(k('ArrowLeft', { shiftKey: false }), 55, 0, 100), null, 'a plain arrow is the input\'s own step');
+  assert.equal(shiftStep(k('ArrowLeft', { ctrlKey: true }), 55, 0, 100), null);
+  assert.equal(shiftStep(k('Home'), 55, 0, 100), null);
 });

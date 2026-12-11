@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The adapter of a bar's handle in the stack (D3a, "Dragging an end"): a
-// pure reducer the pointer's owner (kit/press.ts, decision 29) delivers
+// pure reducer the pointer's owner (kit/pointer.ts) delivers
 // the pointer's events to. It keeps the column the handle rests on in the
 // press's state; the context reads the stack's geometry when called.
 //
@@ -23,7 +23,7 @@
 // lost, the row let go) is the owner's to end; the setting it fed lapses,
 // and nothing of it is sent.
 
-import type { Adapter, Effect } from '../kit/press.ts';
+import type { Adapter, Effect } from '../kit/pointer.ts';
 import type { PlaceSet } from '../app/placeSet.ts';
 import { snap, type End } from './row.ts';
 

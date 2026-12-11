@@ -8,24 +8,23 @@
 //   - One undo step per visit: every change made on the look's settings
 //     screens, from the first until the screen leaves them, shares one
 //     group (plan 3.2, "Undo groups"; visit.ts).
-//   - It sends through the one sender (api/sender.ts, decision 27): one
+//   - It sends through the one sender (api/drag.ts, decision 27): one
 //     command in flight per setting, the newest waiting; pacing, ends,
 //     abandoned gestures and leaving are the sender's, tested there.
 //   - It holds no copy of the house's values: `values` is the house's. A
 //     control shows its own gesture's value only while that gesture is in
-//     progress (kit/setting.ts). A refused or unconfirmed change leaves a
+//     progress (kit/useDragValue.ts). A refused or unconfirmed change leaves a
 //     line saying why at the control that made it.
 
 import { useLayoutEffect, useState } from 'react';
 import type { Outcome } from '../../api/http.ts';
-import type { Phase } from '../../kit/setting.ts';
+import type { Phase } from '../../kit/useDragValue.ts';
 import { visitGroup } from './visit.ts';
 import { press } from '../../api/client.ts';
 import type { HouseLook } from '../../api/model.ts';
 import { useTopic } from '../../api/useTopic.ts';
-import { outcomeText } from '../../app/edits.ts';
+import { outcomeText } from '../../app/saving.ts';
 import { createSender, type Values } from '../../api/drag.ts';
-import { useSubjectOf } from '../../kit/subject.ts';
 
 
 export interface LookEdit {
@@ -45,12 +44,10 @@ const WORDS = {
 };
 
 /**
- * useLookEdit is the editing of the look open here (decision 31: its subject, kind look, kit/subject.ts): it
- * takes no id, so what a screen shows and what its changes name are one subject, by the one boundary that
- * opens it. Its sender is made once: another look is another instance.
+ * useLookEdit is the editing of one look. Its sender is made once: the screen is keyed by the look's id, so
+ * another look is another instance.
  */
-export function useLookEdit(): LookEdit {
-  const { id } = useSubjectOf(['look'], 'useLookEdit');
+export function useLookEdit(id: string): LookEdit {
   const house = useTopic('house');
   const look = house === undefined ? undefined : (house.looks?.find((l) => l.id === id) ?? null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -61,7 +58,7 @@ export function useLookEdit(): LookEdit {
   });
 
   // Leaving (the screen, or its look): the steps of a gesture not yet sent are retired and its leases revoked; an
-  // end let go of still goes (api/sender.ts). At commit, in a layout cleanup (decision 29).
+  // end let go of still goes (api/drag.ts). At commit, in a layout cleanup (decision 29).
   useLayoutEffect(() => () => sender.leave(), [sender]);
 
   const done = (key: string, out: Outcome) => {

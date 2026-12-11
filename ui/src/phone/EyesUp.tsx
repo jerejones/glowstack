@@ -21,9 +21,9 @@
 // (Brighter, Dimmer, Slower, Faster), and the arrow keys do the same
 // anywhere on the screen.
 
-import { useValueThings } from '../kit/members.ts';
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent, useLayoutEffect } from 'react';
-import { useSetting } from '../kit/useSetting.ts';
+import { useDragValue } from '../kit/useDragValue.ts';
+import { usePress } from '../kit/pointer.ts';
 import { Button as AriaButton } from 'react-aria-components';
 import { useTopic } from '../api/useTopic.ts';
 import { restColors } from '../api/thumbs.ts';
@@ -33,7 +33,7 @@ import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { useSprite } from '../app/Thumb.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
-import { Guarded, useGated } from '../kit/control.tsx';
+import { useGate } from '../kit/reason.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
 import { eyesAdapter, problemLine, mainRate, rateLine, rateValue, rateWords, stepRate, writeRateValue } from './eyesup.ts';
@@ -63,9 +63,9 @@ const SAY = {
   surface: (name: string) => `Dimmer for ${name}: drag up or down for brightness, left or right for speed`,
 };
 
-/** EyesUp is the look open here (its subject, decision 31: PhoneShell opens it). */
-export function EyesUp() {
-  const d = useLookScreen();
+/** EyesUp is one look (PhoneShell keys it by the look's id). */
+export function EyesUp({ id }: { id: string }) {
+  const d = useLookScreen(id);
   useNoScroll();
   useWakeLock();
   if (d.look === null) return <Gone />;
@@ -88,29 +88,23 @@ function Screen({ d, look }: { d: LookScreen; look: HouseLook }) {
 }
 
 function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
-  // The whole surface is one control through the kit's guard: a gesture's right to act is decided when it
-  // starts, and none acts while the surface is inert (the link not live), the one predicate for it.
-  const gate = useGated({ changesLights: true });
+  // The whole surface is one control: none acts while it is inert (the link not live).
+  const gate = useGate({ changesLights: true });
+  const start = usePress(gate.inert);
   const library = useTopic('looks');
   const practice = useTopic('server')?.practice ?? false;
   const sprite = useSprite(thumbFor(look, library?.looks));
   const rate = d.site ? mainRate(look.main, d.schema) : null;
-  // What each shows, and what each sends (kit/setting.ts): the server's value except during a press's own
-  // values, its steps sent (a rate that goes only on release, its end alone), and what waits retired when the
-  // press ends by any route (press.ts): the link lost, the window blurred, the screen left.
-  const brightnessThings = useValueThings('brightness');
-  const hb = useSetting(Math.round(Number(d.values.brightness ?? look.brightness) * 100), {
-    send: (pct: number, end) => d.set({ brightness: pct / 100 }, end),
-    things: brightnessThings,
-  });
-  const rateThings = useValueThings(rate?.key ?? []);
-  const hr = useSetting<number | null>(rate && d.perMeter !== null ? rateValue(rate, d.values, d.schema, d.perMeter) : null, {
-    things: rateThings,
-    send: (x, end) => {
+  // What each shows, and what each sends (kit/useDragValue.ts): the server's value except during a press's own
+  // values, its steps sent (a rate that goes only on release, its end alone).
+  const hb = useDragValue(Math.round(Number(d.values.brightness ?? look.brightness) * 100), (pct: number, end) => d.set({ brightness: pct / 100 }, end));
+  const hr = useDragValue<number | null>(
+    rate && d.perMeter !== null ? rateValue(rate, d.values, d.schema, d.perMeter) : null,
+    (x, end) => {
       if (rate && x !== null) d.set({ [rate.key]: writeRateValue(rate, x) }, end);
     },
-    release: rate?.release ?? false,
-  });
+    { release: rate?.release ?? false },
+  );
   const bright = hb.value;
   const rateNow = hr.value;
   // A press that became a drag is a drag: the button it began on does not also step.
@@ -123,7 +117,7 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
     latest.current = { bright, rate: rateNow, meta: rate };
   });
 
-  // The surface's press (press.ts, decision 29): claimed as it goes down, in the capture phase (an arrow
+  // The surface's press (kit/pointer.ts): claimed as it goes down, in the capture phase (an arrow
   // button, React Aria's, stops its pointerdown from bubbling), anywhere on it, the arrows included: nothing
   // needs aiming, and a press on an arrow that moves is a drag. It feeds both settings, and ends both
   // however it ends; the surface has no move, up or cancel handler of its own.
@@ -133,7 +127,7 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
       if (!own(e)) return;
       dragged.current = false;
       const el = e.currentTarget;
-      gate.claim(e, {
+      start(e, {
         adapter: eyesAdapter,
         ctx: {
           start: () => {
@@ -141,7 +135,7 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
             return { w: r.width, h: r.height, ...latest.current };
           },
         },
-        settings: [hb, hr],
+        values: [hb, hr],
         view: (v) => {
           if (v === 'dragged') dragged.current = true;
         },
@@ -155,17 +149,16 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
       dragged.current = false;
       return;
     }
-    if (what === 'up' || what === 'down') hb.complete(Math.min(100, Math.max(0, bright + (what === 'up' ? 5 : -5))));
-    else if (rate && shownRate !== null) hr.complete(stepRate(rate, shownRate, what === 'right' ? 1 : -1));
+    if (what === 'up' || what === 'down') hb.commit(Math.min(100, Math.max(0, bright + (what === 'up' ? 5 : -5))));
+    else if (rate && shownRate !== null) hr.commit(stepRate(rate, shownRate, what === 'right' ? 1 : -1));
   };
-  const stepped = gate.report('step', step);
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!own(e)) return;
     const k = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' } as const)[e.key as 'ArrowUp'];
     dragged.current = false;
     if (!k || (e.target as Element).closest('button')) return;
     e.preventDefault();
-    stepped(k);
+    step(k);
   };
 
   // The column shows the look's hues at full value: the level is the column's height and the number,
@@ -175,7 +168,6 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
   if (colors?.length === 1) colors.push(colors[0]!);
   const speedWords = rate && shownRate !== null ? rateWords(rate, shownRate) : null;
   return (
-    <Guarded guard={gate.guard}>
       <div
         className={cx(styles.surface, !live && styles.off)}
         tabIndex={0}
@@ -250,7 +242,6 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
         </p>
         {!live && <p className={cx(text.b, styles.reason)}>{gate.why}</p>}
       </div>
-    </Guarded>
   );
 }
 
@@ -268,49 +259,40 @@ function full(c: readonly [number, number, number]): [number, number, number] | 
 
 /**
  * An arrow of the screen: a button, so the keyboard and a screen reader
- * have each step. It changes the lights, so it reports through the kit's
- * guard and is inert with the link. At a limit (100%, 0%) a press changes
+ * have each step. It changes the lights, so it is inert with the link. At a limit (100%, 0%) a press changes
  * nothing; the arrow stays able, so nothing is disabled without its reason.
  */
 function Arrow({ icon, label, onPress, below = false, bare = false }: { icon: IconName; label: string; onPress: () => void; below?: boolean; bare?: boolean }) {
-  const g = useGated({ changesLights: true });
+  const g = useGate({ changesLights: true });
   return (
-    <Guarded guard={g.guard}>
       <AriaButton
         className={cx(text.h, styles.arrow, bare && styles.bare)}
         isDisabled={g.isDisabled}
         aria-label={label}
-        onPress={g.report('press', onPress)}
+        onPress={onPress}
       >
         {!below && <Icon name={icon} size={26} />}
         {!bare && <span aria-hidden="true">{label}</span>}
         {below && <Icon name={icon} size={26} />}
       </AriaButton>
-    </Guarded>
   );
 }
 
 /** Retry asks for the house's settings again. It changes no light. */
 function Retry({ onPress }: { onPress: () => void }) {
-  const g = useGated({});
   return (
-    <Guarded guard={g.guard}>
-      <AriaButton className={cx(text.b, styles.button, styles.retry)} onPress={g.report('press', onPress)}>
+      <AriaButton className={cx(text.b, styles.button, styles.retry)} onPress={onPress}>
         {SAY.tryAgain}
       </AriaButton>
-    </Guarded>
   );
 }
 
 /** Done: back to Adjust. It changes no light, so it stays usable with the link down. */
 function Done({ onPress }: { onPress: () => void }) {
-  const g = useGated({});
   return (
-    <Guarded guard={g.guard}>
-      <AriaButton className={cx(text.b, styles.button, styles.done)} onPress={g.report('press', onPress)}>
+      <AriaButton className={cx(text.b, styles.button, styles.done)} onPress={onPress}>
         {SAY.done}
       </AriaButton>
-    </Guarded>
   );
 }
 

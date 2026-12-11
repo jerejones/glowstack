@@ -20,7 +20,7 @@
 // show, the empty one the editor makes itself; the first change makes the
 // draft. Nothing is started when the editor opens and nothing cleaned up
 // when it closes. Throwing a show's changes away is an end of private
-// work, held by the ending lock (app/lock.ts). Both pictures draw the
+// work. Both pictures draw the
 // rehearsal feed of the show in view (watch.frames {show: "rehearsal",
 // of}), so a draft or a rehearsal left behind changes nobody's picture.
 //
@@ -44,9 +44,8 @@ import { useLights } from '../app/LightsGate.tsx';
 import { Link } from '../app/Link.tsx';
 import { lookRef } from '../app/lookRef.ts';
 import type { Outcome } from '../api/http.ts';
-import { pressesWithin } from '../kit/press.ts';
-import { ShareReason } from '../kit/control.tsx';
-import { lockedFor, useLock } from '../app/lock.ts';
+import { pressesWithin } from '../kit/pointer.ts';
+import { ShareReason } from '../kit/reason.tsx';
 import { navigate } from '../app/router.ts';
 import { type Match } from '../app/routes.ts';
 import { Heading, Message } from '../app/Screens.tsx';
@@ -65,7 +64,6 @@ import text from '../styles/type.module.css';
 import { ActPanel, CuePanel, Foot, ShowPanel, typedCommits } from './Panels.tsx';
 import { actAt, msToEnd, showTime } from './playhead.ts';
 import { baseOf, editsSettled, editsUnsettled, redoStep, undoStep, useEditsSent, useEditsUnsettled, useRootPresses, useShowCapped, useShowLine, useShowPresses } from './send.ts';
-import { Subject } from '../kit/subject.ts';
 import { changedIn, joinNames, openedOf, putOnGate, saveExpect, saveHeld, type ClosureView, type PutOnGate } from './closure.ts';
 import { AroundRow } from './AroundRow.tsx';
 import { RehearsalKey } from './RehearsalKey.tsx';
@@ -307,8 +305,8 @@ function Now({ timeNow, acts, of }: { timeNow: () => number; acts: readonly Show
 }
 
 /** One of this screen's copies, under the cap's refusal: its name, whether it has changes, and its Throw away. */
-function CopyRow({ name, unsaved, version, reason }: { name: string; unsaved: boolean; version: string; reason: string | null }) {
-  const presses = useShowPresses('');
+function CopyRow({ show, name, unsaved, version, reason }: { show: string; name: string; unsaved: boolean; version: string; reason: string | null }) {
+  const presses = useShowPresses(show, '');
   return (
     <li className={styles.copy}>
       <span className={text.m}>
@@ -335,10 +333,9 @@ export default function ShowEditor({ title, match }: { title: string; match: Mat
   const library = useTopic('looks');
   const site = useSite();
   const lights = useLights();
-  const lock = useLock();
   const id = showOfRoute(match.params.show ?? '');
   const steps = useMemo(() => parseTrail(match.query.in), [match.query.in]);
-  const reason = lights.live ? lock : lights.reason;
+  const reason = lights.live ? null : lights.reason;
   const editing = mine?.editing ?? null;
   // A show as this screen draws it: its changes here, else the library's, else (the new show) the empty one.
   const viewOf = useCallback(
@@ -360,16 +357,8 @@ export default function ShowEditor({ title, match }: { title: string; match: Mat
   }
   const view = viewOf(id);
   if (!view) return <Message title={W.notFound} line={id} to="" action="Back to the studio" shell="desktop" />;
-  // One instance per show (decision 31): another show is another editor, its stage, its senders and its panels.
-  // One instance per show (decision 31): the show the editor was opened for (root: what Save keeps and Put on puts
-  // on) and the show in view (everything the editor changes), each a subject; another show is another editor.
-  return (
-    <Subject kind="root" id={opened(steps, id)}>
-      <Subject kind="show" id={id}>
-        <Editing draft={view} steps={steps} title={title} reason={reason} live={lights.live ? null : lights.reason} editing={editing} rehearsal={mine.rehearsal ?? null} viewOf={viewOf} />
-      </Subject>
-    </Subject>
-  );
+  // One instance per show: another show is another editor, its stage, its senders and its panels.
+  return <Editing key={id} draft={view} steps={steps} title={title} reason={reason} live={lights.live ? null : lights.reason} editing={editing} rehearsal={mine.rehearsal ?? null} viewOf={viewOf} />;
 }
 
 function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf }: {
@@ -438,10 +427,9 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   const onStreetKey = useCallback((k: readonly KeyEntry[]) => setSeen((s) => ({ ...s, street: k })), []);
   const onBackKey = useCallback((k: readonly KeyEntry[]) => setSeen((s) => ({ ...s, back: k })), []);
   const keysRef = useRef<TimelineKeys | null>(null);
-  // The show every command of this editor is about (send.ts's ShowRef): its id is the subject everything is keyed by.
-  // The presses of the show in view and of the opened show, from their subjects (send.ts).
-  const presses = useShowPresses(baseOf(draft));
-  const rootPresses = useRootPresses();
+  // The presses of the show in view and of the opened show (send.ts).
+  const presses = useShowPresses(draft.show, baseOf(draft));
+  const rootPresses = useRootPresses(opened(steps, draft.show));
   const now = useCallback(() => Date.now(), []);
 
   const rows: RowDef[] = useMemo(() => (site ? rowsOf(site, W.everything) : []), [site]);
@@ -621,7 +609,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
     heldElsewhere: rootGone !== null,
     run: (name?: string): Promise<Outcome> => {
       const { changed: now, root: r } = shownRef.current;
-      const why = r === null ? rootGone : saveHeld({ lock: lockedFor(), unsettled: editsUnsettled(), pressing: !!editorRef.current && pressesWithin(editorRef.current) }, W.waitToSave);
+      const why = r === null ? rootGone : saveHeld({ lock: null, unsettled: editsUnsettled(), pressing: !!editorRef.current && pressesWithin(editorRef.current) }, W.waitToSave);
       if (why || r === null) return Promise.resolve({ kind: 'refused', code: 'wait', text: why ?? '' });
       // Save as a new show names the opened show too, changed or not.
       const shown = name && !now.some((v) => v.show === rootId) ? [...now, r] : now;
@@ -830,13 +818,9 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
             ) : (
               <>
                 {chosenCue && site ? (
-                  <Subject kind="cue" id={chosenCue.key}>
-                    <CuePanel draft={draft} cue={chosenCue} site={site} reason={reason} act={cueAct} onOpen={open} onRemoved={() => setChosen(null)} onBack={() => setChosen(null)} plays={playsFor(chosenCue)} />
-                  </Subject>
+                  <CuePanel key={chosenCue.key} draft={draft} cue={chosenCue} site={site} reason={reason} act={cueAct} onOpen={open} onRemoved={() => setChosen(null)} onBack={() => setChosen(null)} plays={playsFor(chosenCue)} />
                 ) : chosenAct ? (
-                  <Subject kind="act" id={chosenAct.key}>
-                    <ActPanel draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} onBack={() => setChosen(null)} />
-                  </Subject>
+                  <ActPanel key={chosenAct.key} draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} onBack={() => setChosen(null)} />
                 ) : (
                   <ShowPanel draft={draft} reason={reason} save={save} discard={() => presses.discard(draft.version)} savedName={library?.shows?.find((x) => x.id === draft.show)?.name ?? null} lengthSays={lengthLine(draft, (c) => playsFor(c as ShowViewCue))} nameSaid={nameSaid} />
                 )}
@@ -926,10 +910,8 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
                   .filter((v) => v.draft)
                   .sort((a, b) => Number(a.unsaved) - Number(b.unsaved))
                   .map((v) => (
-                    // Each copy its own subject: its Throw away names that show (decision 31).
-                    <Subject key={v.show} kind="show" id={v.show}>
-                      <CopyRow name={v.name} unsaved={v.unsaved} version={v.version} reason={reason} />
-                    </Subject>
+                    // Each copy's Throw away names that show.
+                    <CopyRow key={v.show} show={v.show} name={v.name} unsaved={v.unsaved} version={v.version} reason={reason} />
                   ))}
               </ul>
             )}

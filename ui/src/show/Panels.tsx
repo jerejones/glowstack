@@ -21,7 +21,7 @@ import { TextField } from '../kit/TextField.tsx';
 import { choose, ROWS, type Reading, type Row } from '../kit/seeThrough.ts';
 import { SettingsColumn } from '../kit/SettingsColumn.tsx';
 import { sections } from '../kit/settings.ts';
-import { useSetting, type Phase } from '../kit/useSetting.ts';
+import { useDragValue, type Phase } from '../kit/useDragValue.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { SettingEditor } from '../app/SettingEditor.tsx';
 import { CUE_OWN, cueGaps, cueSeeThrough } from './cue.ts';
@@ -33,10 +33,9 @@ import { footOf, ON_HOUSE_WORDS } from './onhouse.ts';
 import { NAME_WORDS, type NameSays } from './name.ts';
 import { useTopic } from '../api/useTopic.ts';
 import type { Outcome } from '../api/http.ts';
-import type { SendMeta } from '../kit/setting.ts';
 import { clockText, parseClock } from './timeline.ts';
 import { leave, type Leave } from './typed.ts';
-import { useCommitted } from '../kit/committed.ts';
+import { useLatest } from '../kit/useLatest.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './Panels.module.css';
 
@@ -72,10 +71,10 @@ type FieldState = 'idle' | 'typing' | 'waiting' | 'refused';
 /**
  * TypedField: a typed field of the panels (FX4, T3; show/typed.ts; review 1, M1). Leaving it by any means applies a
  * value that reads (Enter keeps the keyboard in it; Tab, Shift Tab, a click elsewhere, choosing another cue, the panel
- * going), Escape puts back the subject's value. A text that does not read, or a value check refuses (an end before its
+ * going), Escape puts back the shown value. A text that does not read, or a value check refuses (an end before its
  * start), is said at the field and not sent. Its state is shown and spoken under it: typing ("not applied yet"), its
- * value on its way ("Applying…") until the subject has it, refused (the server's words; the same value may be sent
- * again). Applied when the panel goes, it goes to the panel's own subject (decision 31). Every value applied is a
+ * value on its way ("Applying…") until the show has it, refused (the server's words; the same value may be sent
+ * again). Applied when the panel goes, it goes to the cue or act the panel was for. Every value applied is a
  * command like any other, so Save's gate counts it (send.ts).
  */
 function TypedField<T>({ label, showLabel = false, value, format, parse, apply, check, disabled, decimal = false, badWords }: {
@@ -95,14 +94,14 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
   const [state, setState] = useState<FieldState>('idle');
   const [said, setSaid] = useState<string | null>(null);
   // Who waits for this field to settle (Ctrl S), each for the edit it committed (the text sent): told true once the
-  // subject has that edit's value, false when it cannot be applied.
+  // show has that edit's value, false when it cannot be applied.
   const waiters = useRef<{ text: string | null; done: (ok: boolean) => void }[]>([]);
   const settle = (ok: boolean, text?: string | null) => {
     const w = waiters.current;
     waiters.current = text === undefined ? [] : w.filter((x) => x.text !== text);
     for (const x of w) if (text === undefined || x.text === text) x.done(ok);
   };
-  // The subject's value arriving (or changing elsewhere). What was sent has arrived: its text goes, unless the person
+  // The value arriving (or changing elsewhere). What was sent has arrived: its text goes, unless the person
   // has typed since, which stays, as typing (review 2, R2-M2: text typed while an earlier edit was arriving is kept).
   useEffect(() => {
     const was = sent.current;
@@ -124,7 +123,7 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   // What the committed render holds: read by the keyboard's leaving (focusout), Ctrl S and the panel going.
-  const shown = useCommitted({ typed, value, parse, apply, check, state });
+  const shown = useLatest({ typed, value, parse, apply, check, state });
   // The text applied last and still on its way: leaving again sends it once only. Cleared by a refusal, so the same
   // value may be sent again (review 1, M1). Written by the handlers here, never in a render.
   const sent = useRef<string | null>(null);
@@ -148,7 +147,7 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
       sent.current = now.typed;
       if (how !== 'unmount') setState('waiting');
       void now.apply(l.apply).then((o) => {
-        if (o.kind === 'done') return; // what was applied shows, marked, until the subject has it (the effect above)
+        if (o.kind === 'done') return; // what was applied shows, marked, until the show has it (the effect above)
         sent.current = null;
         setState('refused');
         setSaid(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
@@ -172,7 +171,7 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
       left('away');
     };
     el.addEventListener('focusout', away);
-    // Ctrl S with the keyboard here: apply what is typed and wait for the subject to have it, or say why not.
+    // Ctrl S with the keyboard here: apply what is typed and wait for the show to have it, or say why not.
     typedCommits.set(el, () => {
       const r = left('enter');
       if (r === 'none') return Promise.resolve(shown().state !== 'refused');
@@ -186,7 +185,7 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
       if (leftForSave?.el === el) noteLeftForSave(null);
     };
   }, [left, shown]);
-  // The panel going: what was typed and reads goes to the subject it was typed for.
+  // The panel going: what was typed and reads goes to what it was typed for.
   useEffect(
     () => () => {
       left('unmount');
@@ -310,8 +309,8 @@ function perMeterOf(site: Site, place: string): number {
  * (decision 31). A setting that opens its own editor (a palette, a color) opens it here, in the panel.
  */
 function CueSettings({ draft, cue, site, pattern, reason }: { draft: ShowView; cue: ShowViewCue; site: Site; pattern: NonNullable<Site['patterns']>[number]; reason: string | null }) {
-  // Its own sender, for the cue of its subject (decision 31): made once, left when it goes.
-  const s = useCueSettingsSender(baseOf(draft));
+  // Its own sender, for its cue: made once, left when it goes (the panel is keyed by its cue).
+  const s = useCueSettingsSender(draft.show, cue.key, baseOf(draft));
   const [open, setOpen] = useState<{ key: string; band: number | null } | null>(null);
   const secs = sections(cue.name, pattern.settings ?? [], [], CUE_OWN);
   const rows = secs.flatMap((x) => x.rows);
@@ -319,10 +318,9 @@ function CueSettings({ draft, cue, site, pattern, reason }: { draft: ShowView; c
   const perMeter = perMeterOf(site, cue.place);
   const values = cue.settings ?? {};
   // A step is drawn by the control and not sent; the end is one change; an abandonment retires what waits.
-  // A stepped value's adjustment (the column hands it on, decision 36) goes with its command as the group (R2-M4).
-  const set = (v: Record<string, unknown>, phase: Phase, meta?: SendMeta) => {
+  const set = (v: Record<string, unknown>, phase: Phase) => {
     if (phase === false) return;
-    s.set(v, phase, meta);
+    s.set(v, phase);
   };
   const reading = (prefix: string): Reading => ({ leavesGaps: prefix === '' ? cueGaps(pattern, values) : null, replaceBelowFull: 'over' });
   const row = open ? rows.find((r) => r.key === open.key) : undefined;
@@ -349,15 +347,9 @@ function CueSettings({ draft, cue, site, pattern, reason }: { draft: ShowView; c
  * Keyed by its cue with the panel (decision 31).
  */
 function CueBrightness({ draft, cue, reason }: { draft: ShowView; cue: ShowViewCue; reason: string | null }) {
-  const s = useCueBrightnessSender(baseOf(draft));
+  const s = useCueBrightnessSender(draft.show, cue.key, baseOf(draft));
   const shown = Math.round((cue.brightness ?? 1) * 100);
-  const setting = useSetting<number>(shown, {
-    things: [], // the show's draft is this session's own (decision 32): no other hand writes it (review 2, B1)
-    release: true,
-    inert: reason !== null,
-    // A stepped value carries its adjustment, so a held key's steps are one step of the show's undo (N1).
-    send: (v, phase: Phase, meta) => s.set({ brightness: Math.round(v) / 100 }, phase, meta),
-  });
+  const setting = useDragValue<number>(shown, (v, phase: Phase) => s.set({ brightness: Math.round(v) / 100 }, phase), { release: true, inert: reason !== null });
   return (
     <div className={cx(styles.block, styles.brightBlock)} data-cue-brightness>
       <BrightnessStrip label={W.cueBrightness(cue.name)} heading={W.brightness} value={setting.value} disabled={reason} setting={setting} />
@@ -384,7 +376,7 @@ export interface CuePanelProps {
 export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onBack, plays = null }: CuePanelProps) {
   const whereId = useId();
   const seeId = useId();
-  const cp = useCuePresses(baseOf(draft));
+  const cp = useCuePresses(draft.show, cue.key, baseOf(draft));
   const change = (c: Parameters<typeof cp.change>[0]): Promise<Outcome> => cp.change(c);
   // The start as it will be (review 1, M1): a start applied and still on its way is what an end is checked against and
   // worked out from, so an end typed meanwhile is never computed from the old start.
@@ -516,7 +508,7 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onB
 
 /** The chosen act's settings: its name, its start and length, and Take the act out. */
 export function ActPanel({ draft, act, reason, onRemoved, onBack }: { draft: ShowView; act: ShowViewAct; reason: string | null; onRemoved: () => void; onBack: () => void }) {
-  const ap = useActPresses(baseOf(draft));
+  const ap = useActPresses(draft.show, act.key, baseOf(draft));
   return (
     <>
       <div className={styles.head}>
@@ -610,7 +602,7 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null, leng
   };
   // The save-as name is a typed field like the others (review 1, M1): Ctrl S in it presses Save as a new show with it.
   const asNewBox = useRef<HTMLSpanElement>(null);
-  const pressNew = useCommitted({ asNew, press, setNameless });
+  const pressNew = useLatest({ asNew, press, setNameless });
   useEffect(() => {
     const el = asNewBox.current;
     if (!el) return;
@@ -631,7 +623,7 @@ export function ShowPanel({ draft, reason, save, discard, savedName = null, leng
   const saveOff = reason ?? save.held;
   const fresh = draft.source === 'new';
   const status = fresh && !draft.draft ? W.newShow : draft.gone ? W.gone(draft.name) : draft.moved ? W.changedElsewhere : draft.unsaved ? W.notSaved : W.saved;
-  const sp = useShowPresses(baseOf(draft));
+  const sp = useShowPresses(draft.show, baseOf(draft));
   return (
     <>
       <div className={styles.head}>
@@ -824,8 +816,8 @@ export function Foot({ gate, rootId, rootName, saved, unsaved = false, inside, l
   useEffect(() => {
     if (!foot.statement) setPut(false);
   }, [foot.statement]);
-  // The show the editor was opened for (its subject, `root`): what Put on puts on, at the saved version the gate gives.
-  const root = useRootPresses();
+  // The show the editor was opened for (root): what Put on puts on, at the saved version the gate gives.
+  const root = useRootPresses(rootId);
   const [taking, setTaking] = useState(false);
   // A press that leaves a typed field (FX4b, TB5): the field's value is applied, its answer waited for, then the save
   // made, in one press, as Ctrl S does: the field the keyboard is in at the press, or the one Save took the keyboard

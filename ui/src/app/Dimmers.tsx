@@ -9,7 +9,6 @@
 // its value until the house holds it.
 // Nothing here is a power command: 0% is a dimmer, not off.
 
-import { Subject } from '../kit/subject.ts';
 import { press } from '../api/client.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useLive } from './useLive.ts';
@@ -29,7 +28,7 @@ const SAY = {
 };
 
 function Row({ row }: { row: DimmerRow }) {
-  const live = useLive(['zone'], Math.round(row.level * 100), (v, group, zone) => press('dimmer.set', { zone, level: v / 100 }, { group }), { things: [`dimmer:${row.zone}`] });
+  const live = useLive(row.zone, Math.round(row.level * 100), (v, group, zone) => press('dimmer.set', { zone, level: v / 100 }, { group }));
   return (
     <li className={cx(styles.row)} data-zone={row.zone}>
       <div className={cx(styles.head)}>
@@ -70,9 +69,7 @@ export function Dimmers({ dense = false }: { /** At a desk, in a popover: the pa
       <p className={cx(dense ? text.m : text.b, styles.lead)}>{SAY.lead}</p>
       <ul className={cx(styles.rows)} data-dimmer-rows>
         {rows.map((r) => (
-          <Subject key={r.zone} kind="zone" id={r.zone}>
-            <Row row={r} />
-          </Subject>
+          <Row key={r.zone} row={r} />
         ))}
       </ul>
     </div>

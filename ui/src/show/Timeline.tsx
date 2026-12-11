@@ -13,10 +13,10 @@
 // zooming are this screen's view and send nothing; a wheel over it only
 // scrolls (it never changes a value: nothing here listens to a wheel).
 //
-// Every drag is an adapter of the one press (show/drags.ts, kit/press.ts):
+// Every drag is an adapter of the one press (show/drags.ts, kit/pointer.ts):
 // a cue's middle, its two ends and its two slopes, an act and its ends,
 // and the playhead's scrub. A control's only pointer handler is its
-// onPointerDown, which claims the press for the adapter and the setting it
+// onPointerDown, which starts the press for the adapter and the value it
 // feeds; a cue's and an act's settings go only on release (one edit for
 // the draft's Undo), the playhead's steps go paced and its end once. Each
 // has its key in the editor's column of the key table (show/useShowKeys.ts):
@@ -28,8 +28,9 @@
 
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { ShowView, ShowViewAct, ShowViewCue } from '../api/model.ts';
-import { Guarded, useGated } from '../kit/control.tsx';
-import { useSetting, type HeldSetting, type Phase, type Setting } from '../kit/useSetting.ts';
+import { useGate } from '../kit/reason.tsx';
+import { usePress } from '../kit/pointer.ts';
+import { useDragValue, type DragValue, type Phase } from '../kit/useDragValue.ts';
 import { LOOK_DRAG } from '../app/looks.ts';
 import { cueLight } from './light.ts';
 import { useMeasure } from './useMeasure.ts';
@@ -38,7 +39,6 @@ import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { actAdapter, actTimes, cueAdapter, cueTimes, momentAt, nudge, scrubAdapter, type CueDragValue, type ActCtx, type ActEdge, type ActTimes, type CueCtx, type CueEdge, type CueTimes, type ScrubCtx } from './drags.ts';
 import { baseOf, useActSender, useCuePresses, useCueSender, useScrubSender } from './send.ts';
-import { Subject } from '../kit/subject.ts';
 import { playheadKey } from './playhead.ts';
 import { clockText, scrollToStart, CUE_H, fit, LANE, layout, PLATE_PAD, reachOf, rowOf, type Layout, type RowDef, type SitePart } from './timeline.ts';
 import { SHOW_WORDS as W } from './words.ts';
@@ -90,6 +90,8 @@ interface CueProps {
   quiet?: boolean;
   cue: ShowViewCue;
   box: Layout['cues'][number];
+  /** The show the cue is in. */
+  show: string;
   /** The version a first change names (send.ts's baseOf): its show's, while no copy of it is shown. */
   base: string;
   pps: number;
@@ -119,14 +121,14 @@ interface CueProps {
 }
 
 /** A cue: its block in its own light, its plate, and, chosen, its four handles. */
-function CueBlock({ cue, plays, clip = 0, box, quiet = false, base, pps, span, chosen, reason, register, onChoose, onOpen, measure, rowAt, laneTop, rows, row, layer, nameTip, tipId }: CueProps) {
-  const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
+function CueBlock({ cue, plays, clip = 0, box, quiet = false, show, base, pps, span, chosen, reason, register, onChoose, onOpen, measure, rowAt, laneTop, rows, row, layer, nameTip, tipId }: CueProps) {
+  const { isDisabled, inert } = useGate({ disabled: reason });
+  const press = usePress(inert);
   const server = useMemo(() => timesOf(cue), [cue.at, cue.for, cue.fade_in, cue.fade_out, cue.place]);
-  // One subject for this instance's life (decision 31): this cue of this show, keyed by both. Its own sender, made once and left when
-  // it goes (keyed by both, so another cue or another show is another instance).
-  const sender = useCueSender(base);
-  const presses = useCuePresses(base);
-  const setting = useSetting<CueDragValue>(server, { things: [], release: true, inert: isDisabled, send: (v, phase: Phase) => sender.set({ ...v }, phase) });
+  // Its own sender, made once and left when it goes (keyed by its cue, so another cue is another instance).
+  const sender = useCueSender(show, cue.key, base);
+  const presses = useCuePresses(show, cue.key, base);
+  const setting = useDragValue<CueDragValue>(server, (v, phase: Phase) => sender.set({ ...v }, phase), { release: true, inert });
   const t = setting.value;
   const end = endOf(t, cue.end > cue.at ? cue.end : span);
   // While a drag holds times of its own the cue is drawn at them, in its lane.
@@ -140,7 +142,9 @@ function CueBlock({ cue, plays, clip = 0, box, quiet = false, base, pps, span, c
   // Its button: the cue as drawn, reaching out to HIT_W when it is narrower (review 2, S2; timeline.ts lays lanes out by it).
   const reach = reachOf(x, w);
   // Its offer is the cue it shows (decision 34): a press chooses that cue, whatever is drawn here by the release.
-  const choose = report('choose', (key: string) => onChoose(key), cue.key);
+  const choose = () => {
+    if (!isDisabled) onChoose(cue.key);
+  };
   // The keyboard's step of the cue or one of its handles: one completed change, through the same queue.
   useEffect(() => {
     register(cue.key, (el, e) => {
@@ -157,11 +161,11 @@ function CueBlock({ cue, plays, clip = 0, box, quiet = false, base, pps, span, c
         // The row above or below: the cue goes on that row's place, through the same queue as its drag.
         const i = rows.findIndex((r) => r.id === row) + up;
         const to = rows[i];
-        if (to) setting.complete({ ...from, place: to.place });
+        if (to) setting.commit({ ...from, place: to.place });
         return;
       }
       const dt = nudge(e.key, e.shiftKey, e.altKey);
-      if (dt) setting.complete({ ...cueTimes(from, cue.end > cue.at ? cue.end : span, edge, dt, span), place: from.place });
+      if (dt) setting.commit({ ...cueTimes(from, cue.end > cue.at ? cue.end : span, edge, dt, span), place: from.place });
     });
     return () => register(cue.key, null);
   }, [cue, span, register, setting, rows, row, layer, presses]);
@@ -193,7 +197,6 @@ function CueBlock({ cue, plays, clip = 0, box, quiet = false, base, pps, span, c
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [x, y, tip]);
   return (
-    <Guarded guard={guard}>
       <div
         className={cx(styles.cue, chosen && styles.chosen, setting.active && styles.moving)}
         style={vars({ '--x': `${x}px`, '--w': `${w}px`, '--y': `${y}px`, '--h': `${box.h}px`, '--fi': `${fi}px`, '--fo': `${fo}px`, '--light': cueLight(cue.light ?? []), '--bx': `${reach.hitX - x}px`, '--bw': `${reach.hitW}px` })}
@@ -219,10 +222,10 @@ function CueBlock({ cue, plays, clip = 0, box, quiet = false, base, pps, span, c
             : {})}
           onPointerDown={(e) => {
             choose();
-            claim(e, { adapter: cueAdapter, ctx: ctx('move'), settings: [setting] });
+            press(e, { adapter: cueAdapter, ctx: ctx('move'), values: [setting] });
           }}
           onClick={() => choose()}
-          onDoubleClick={report('open', (c: typeof cue) => c.is_show && onOpen(c), cue)}
+          onDoubleClick={() => !isDisabled && cue.is_show && onOpen(cue)}
         >
           {label.text !== null && (
             <span className={cx(text.m, styles.plate)} style={vars({ '--clip': `${clip > 0 && !setting.active ? clip : 0}px` })} data-plate>
@@ -252,7 +255,6 @@ function CueBlock({ cue, plays, clip = 0, box, quiet = false, base, pps, span, c
           </>
         )}
       </div>
-    </Guarded>
   );
 }
 const Cue = memo(CueBlock);
@@ -260,6 +262,8 @@ const Cue = memo(CueBlock);
 interface ActProps {
   act: ShowViewAct;
   box: Layout['acts'][number];
+  /** The show the act is in. */
+  show: string;
   /** The version a first change names (send.ts's baseOf): its show's, while no copy of it is shown. */
   base: string;
   pps: number;
@@ -274,31 +278,33 @@ interface ActProps {
 }
 
 /** An act, along the top: its name, and, chosen, its two ends to drag. */
-function ActBlock({ act, box, base, pps, span, chosen, reason, register, onChoose, nameTip, tipId }: ActProps) {
-  const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
+function ActBlock({ act, box, show, base, pps, span, chosen, reason, register, onChoose, nameTip, tipId }: ActProps) {
+  const { isDisabled, inert } = useGate({ disabled: reason });
+  const press = usePress(inert);
   const server = useMemo<ActTimes>(() => ({ at: act.at, for: act.for }), [act.at, act.for]);
-  // One subject for this instance's life: this act of this show, keyed by both (decision 31).
-  const sender = useActSender(base);
-  const setting = useSetting<ActTimes>(server, { things: [], release: true, inert: isDisabled, send: (v, phase: Phase) => sender.set({ ...v }, phase) });
+  // Its own sender, keyed by its act.
+  const sender = useActSender(show, act.key, base);
+  const setting = useDragValue<ActTimes>(server, (v, phase: Phase) => sender.set({ ...v }, phase), { release: true, inert });
   const end = act.end > act.at ? act.end : span;
   const t = setting.value;
   const tEnd = setting.active ? (t.for > 0 ? t.at + t.for : end) : end;
   const x = setting.active ? Math.round(t.at * pps) : box.x;
   const w = setting.active ? Math.max(Math.round((tEnd - t.at) * pps), 1) : box.w;
   // Its offer is the act it shows (decision 34).
-  const choose = report('choose', (key: string) => onChoose(key), act.key);
+  const choose = () => {
+    if (!isDisabled) onChoose(act.key);
+  };
   const ctx = (edge: ActEdge) => ({ edge, from: setting.value, end, limit: span, pps });
   useEffect(() => {
     register(act.key, (el, e) => {
       const dt = nudge(e.key, e.shiftKey, e.altKey);
       if (!dt) return;
       const edge = (el.getAttribute('data-edge') ?? 'move') as ActEdge;
-      setting.complete(actTimes({ at: act.at, for: act.for }, end, edge, dt, span));
+      setting.commit(actTimes({ at: act.at, for: act.for }, end, edge, dt, span));
     });
     return () => register(act.key, null);
   }, [act, end, span, register, setting]);
   return (
-    <Guarded guard={guard}>
       <div className={cx(styles.act, chosen && styles.chosenAct)} style={vars({ '--x': `${x}px`, '--w': `${w}px` })} data-act-box={act.key}>
         <button
           type="button"
@@ -325,7 +331,7 @@ function ActBlock({ act, box, base, pps, span, chosen, reason, register, onChoos
             : {})}
           onPointerDown={(e) => {
             choose();
-            claim(e, { adapter: actAdapter, ctx: ctx('move'), settings: [setting] });
+            press(e, { adapter: actAdapter, ctx: ctx('move'), values: [setting] });
           }}
           onClick={() => choose()}
         >
@@ -350,7 +356,6 @@ function ActBlock({ act, box, base, pps, span, chosen, reason, register, onChoos
           </>
         )}
       </div>
-    </Guarded>
   );
 }
 const Act = memo(ActBlock);
@@ -442,7 +447,7 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
 
   const base = baseOf(draft);
   // The editor is keyed by its show (ShowEditor's Editing): this is that show's rehearsal for its whole life.
-  const scrub = useScrubSender();
+  const scrub = useScrubSender(draft.show);
 
   // The keys' steps: each cue and act registers how it moves.
   const nudgers = useRef(new Map<string, (el: Element, e: KeyboardEvent) => void>());
@@ -453,7 +458,7 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
 
   // The playhead: its scrub (a press on the ruler or on the playhead: Ruler and Playhead) and its keys.
   const origin = () => (lanes.current?.getBoundingClientRect().left ?? 0);
-  const scrubSetting: HeldSetting<{ at: number }> = useSetting<{ at: number }>({ at: 0 }, { things: [], inert: reason !== null, send: (v, phase) => scrub.set({ ...v }, phase) });
+  const scrubSetting = useDragValue<{ at: number }>(AT_ZERO, (v, phase) => scrub.set({ ...v }, phase), { inert: reason !== null });
   const scrubCtx = { origin, pps, span };
   // The row under a pointer, read from the rows as drawn now (they scroll); the top of a row's first lane; the cue a
   // layer up or down in the show's order (bottom first): the "before" show.cue.move takes ("" is the top).
@@ -486,7 +491,7 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
       },
       seek(dt) {
         const at = Math.min(Math.max(Math.round((timeNow() + dt) * 10) / 10, 0), span);
-        scrubSetting.complete({ at });
+        scrubSetting.commit({ at });
       },
     };
   });
@@ -644,16 +649,14 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
                 {lay.acts.map((b) => {
                   const a = actOf.get(b.key);
                   return a ? (
-                    // One instance per act (decision 31): its own subject, sender and setting.
-                    <Subject key={b.key} kind="act" id={b.key}>
-                      <Act act={a} box={b} base={base} pps={pps} span={lay.span} chosen={chosen?.kind === 'act' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'act', key: k })} nameTip={setTip} tipId={tipId} />
-                    </Subject>
+                    // One instance per act: its own sender and value.
+                      <Act key={b.key} act={a} box={b} show={draft.show} base={base} pps={pps} span={lay.span} chosen={chosen?.kind === 'act' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'act', key: k })} nameTip={setTip} tipId={tipId} />
                   ) : null;
                 })}
               </div>
               <Ruler ticks={lay.ticks} reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={focusPlayhead} knobRef={line} span={lay.span} width={lay.width} onKey={(key) => {
                 const at = playheadKey(key, timeNow(), Math.min(draft.length > 0 ? draft.length : lay.span, lay.span), draft.acts);
-                if (at !== null) scrubSetting.complete({ at: Math.round(at * 10) / 10 });
+                if (at !== null) scrubSetting.commit({ at: Math.round(at * 10) / 10 });
               }} />
             </div>
           </div>
@@ -677,10 +680,8 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
               {lay.cues.map((b) => {
                 const c = cueOf.get(b.key);
                 return c ? (
-                  // One instance per cue (decision 31): its own subject, sender, setting and handles.
-                  <Subject key={b.key} kind="cue" id={b.key}>
-                    <Cue cue={c} plays={playsOf(c)} clip={scrolled > b.x && scrolled < b.x + b.w ? Math.round(scrolled - b.x) : 0} box={b} quiet={movesOn !== null && c.at >= movesOn - 1e-9} base={base} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} rowAt={rowAt} laneTop={laneTop} rows={rows} row={b.row} layer={(dir) => layerOf(b.key, dir)} nameTip={setTip} tipId={tipId} />
-                  </Subject>
+                  // One instance per cue: its own sender, value and handles.
+                    <Cue key={b.key} cue={c} show={draft.show} plays={playsOf(c)} clip={scrolled > b.x && scrolled < b.x + b.w ? Math.round(scrolled - b.x) : 0} box={b} quiet={movesOn !== null && c.at >= movesOn - 1e-9} base={base} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} rowAt={rowAt} laneTop={laneTop} rows={rows} row={b.row} layer={(dir) => layerOf(b.key, dir)} nameTip={setTip} tipId={tipId} />
                 ) : null;
               })}
               {draft.cues.length === 0 && empty && <div className={styles.empty}>{empty}</div>}
@@ -712,7 +713,7 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
 
 /**
  * A handle of the chosen cue or act: a control of its own, so when it goes (another cue chosen, the cue taken out)
- * its press ends with it (useGated's unmount), whatever the pointer is doing. It feeds its cue's or act's setting.
+ * its press ends with it (usePress's unmount), whatever the pointer is doing. It feeds its cue's or act's setting.
  */
 function Handle({ part, edge, label, value, span, className, reason, onDown, ctx, setting }: {
   part: Record<string, string>;
@@ -726,12 +727,11 @@ function Handle({ part, edge, label, value, span, className, reason, onDown, ctx
   /** The drag's context, read at the press: a cue's (cueAdapter) or an act's (actAdapter). */
   ctx: () => { kind: 'cue'; ctx: CueCtx } | { kind: 'act'; ctx: ActCtx };
   /** The cue's or act's setting, which the drag feeds. */
-  setting: Setting<CueTimes> | Setting<ActTimes>;
+  setting: DragValue<CueTimes> | DragValue<ActTimes>;
 }) {
-  const { claim, guard, report } = useGated({ disabled: reason });
-  const down = report('down', onDown);
+  const { isDisabled, inert } = useGate({ disabled: reason });
+  const press = usePress(inert);
   return (
-    <Guarded guard={guard}>
       <span
         role="slider"
         tabIndex={0}
@@ -745,15 +745,18 @@ function Handle({ part, edge, label, value, span, className, reason, onDown, ctx
         aria-valuenow={Math.round(value * 10) / 10}
         aria-valuetext={clockText(value, true)}
         onPointerDown={(e) => {
-          down();
+          if (isDisabled) return;
+          onDown();
           const c = ctx();
-          if (c.kind === 'cue') claim(e, { adapter: cueAdapter, ctx: c.ctx, settings: [setting] });
-          else claim(e, { adapter: actAdapter, ctx: c.ctx, settings: [setting] });
+          if (c.kind === 'cue') press(e, { adapter: cueAdapter, ctx: c.ctx, values: [setting] });
+          else press(e, { adapter: actAdapter, ctx: c.ctx, values: [setting] });
         }}
       />
-    </Guarded>
   );
 }
+
+/** The playhead's value between scrubs (the clock draws it): one object, so a scrub's end settles. */
+const AT_ZERO = { at: 0 };
 
 /** The room a chosen cue's start handle takes at the timeline's start (Timeline.module.css, .handle: 10 px, and a gap). */
 const HANDLE_ROOM = 12;
@@ -762,16 +765,15 @@ const HANDLE_ROOM = 12;
 const SLIDER_KEYS = new Set(['Home', 'End', 'PageUp', 'PageDown']);
 
 /** The ruler: its marks, and a press on it scrubs the playhead (the one press, scrubAdapter). */
-function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span, width, onKey }: { ticks: Layout['ticks']; reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx; focus: () => void; knobRef: RefObject<HTMLDivElement | null>; span: number; width: number; /** A slider's own keys: Home, End, Page Up, Page Down (FX4b, TB35). */ onKey: (key: string) => void }) {
-  const { claim, guard, isDisabled, report, keyed } = useGated({ disabled: reason });
-  report('playheadKey', onKey);
+function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span, width, onKey }: { ticks: Layout['ticks']; reason: string | null; setting: DragValue<{ at: number }>; ctx: ScrubCtx; focus: () => void; knobRef: RefObject<HTMLDivElement | null>; span: number; width: number; /** A slider's own keys: Home, End, Page Up, Page Down (FX4b, TB35). */ onKey: (key: string) => void }) {
+  const { isDisabled, inert } = useGate({ disabled: reason });
+  const press = usePress(inert);
   return (
-    <Guarded guard={guard}>
       <div
         className={styles.ruler}
         data-ruler
         onPointerDown={(e) => {
-          claim(e, { adapter: scrubAdapter, ctx, settings: [setting], focus });
+          press(e, { adapter: scrubAdapter, ctx, values: [setting], focus });
         }}
       >
         {/* The playhead for the keyboard: a slider in the ruler, which stays at the top while the rows scroll, so focus on
@@ -792,7 +794,7 @@ function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span, width, onKey
           onKeyDown={(e) => {
             if (e.ctrlKey || e.metaKey || e.altKey || !SLIDER_KEYS.has(e.key)) return;
             e.preventDefault();
-            keyed(e, 'playheadKey', e.key);
+            if (!isDisabled) onKey(e.key);
           }}
         />
         </span>
@@ -803,23 +805,20 @@ function Ruler({ ticks, reason, setting, ctx, focus, knobRef, span, width, onKey
           </span>
         ))}
       </div>
-    </Guarded>
   );
 }
 
 /** The playhead's line, from the ruler down through every row: a press on it scrubs (the keyboard's is the ruler's knob). */
-function Playhead({ reason, setting, ctx, focus }: { reason: string | null; setting: HeldSetting<{ at: number }>; ctx: ScrubCtx; focus: () => void }) {
-  const { claim, guard } = useGated({ disabled: reason });
+function Playhead({ reason, setting, ctx, focus }: { reason: string | null; setting: DragValue<{ at: number }>; ctx: ScrubCtx; focus: () => void }) {
+  const press = usePress(useGate({ disabled: reason }).inert);
   return (
-    <Guarded guard={guard}>
       <div
         className={styles.playhead}
         aria-hidden="true"
         onPointerDown={(e) => {
-          claim(e, { adapter: scrubAdapter, ctx, settings: [setting], focus });
+          press(e, { adapter: scrubAdapter, ctx, values: [setting], focus });
         }}
       />
-    </Guarded>
   );
 }
 

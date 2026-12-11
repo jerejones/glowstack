@@ -29,8 +29,7 @@ import { useSite } from '../../app/useSite.ts';
 import type { Site } from '../../api/model.ts';
 import { Button } from '../../kit/Button.tsx';
 import { Icon } from '../../kit/Icon.tsx';
-import { Subject } from '../../kit/subject.ts';
-import { fromOf, pointKey, targetOf, useCalActs, useSessionActs, type OpenedFrom } from './acts.ts';
+import { fromOf, Point, pointKey, targetOf, useCalActs, useSessionActs, type OpenedFrom } from './acts.ts';
 import { askedOf, counts, header, idleLine, inSentence, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
 import { Answers, DoneLine, Foot, FootSlot, LitStop, PassOpen, ProgressPill, GapControls, Locator, Photo, PointControls, Problems, Progress, Stand, useOutcome } from './Parts.tsx';
 import { useWaiting } from './readback.ts';
@@ -192,9 +191,9 @@ function StartScreen({ s, site, practice, query, now }: { s: Session; site: Site
           <>
             {/* The line names the point only when the button does not (WS40): the walk's plain Start, or a gap's. */}
             <p className={cx(text.b, styles.says)}>{aim.what && (aim.label === SAY.start || aim.label === SAY.startGap) ? `It starts at ${inSentence(aim.what)}.` : ''}</p>
-            <Subject kind="cal" id={pointKey(aim.target, aim.from)}>
+            <Point id={pointKey(aim.target, aim.from)}>
               <StartButton label={aim.label} cannot={aim.cannot} practice={practice} shell="phone" from={aim.from} rev={s.rev} />
-            </Subject>
+            </Point>
           </>
         ) : (
           <p className={cx(text.h, styles.finished)} data-finished>
@@ -227,7 +226,7 @@ function dropCorner(out: Outcome): void {
   navigate(strip ? `workshop/calibrate?strip=${encodeURIComponent(strip)}` : 'workshop/calibrate', { replace: true });
 }
 
-/** The warm Start: "Start · lights the real house". Under the aimed point's subject; it names the session idle as shown. */
+/** The warm Start: "Start · lights the real house". Under the aimed Point; it names the session idle as shown. */
 export function StartButton({ label, cannot, practice, shell, from, rev }: { label: string; cannot: string | null; practice: boolean; shell: 'phone' | 'desktop'; from: OpenedFrom; rev: number }) {
   const acts = useCalActs();
   const { busy, error, run } = useOutcome();
@@ -239,13 +238,13 @@ export function StartButton({ label, cannot, practice, shell, from, rev }: { lab
   );
 }
 
-/** The walk's point: a corner (W3a), a strip's end, a gap (W3b). Under the point's subject: another point is another instance. */
+/** The walk's point: a corner (W3a), a strip's end, a gap (W3b). Under its Point: another point is another instance. */
 function PointScreen({ s, site, practice, now }: { s: Session; site: Site | null; practice: boolean; now: number }) {
   const screen = screenOf(s);
   const back = fromOf(s.origin);
   return (
     <Frame kind={screen} head={<Head s={s} site={site} />}>
-      <Subject kind="cal" id={pointKey(s.target, back)}>
+      <Point id={pointKey(s.target, back)}>
         <DoneLine s={s} now={now} shell="phone" />
         <Locator s={s} practice={practice} site={site} shell="phone" light={mark(s)?.light ?? null} />
         <div className={styles.body}>
@@ -271,7 +270,7 @@ function PointScreen({ s, site, practice, now }: { s: Session; site: Site | null
             />
           ) : null}
         </div>
-      </Subject>
+      </Point>
     </Frame>
   );
 }
@@ -411,7 +410,7 @@ function CalibrateProblemInner({ close }: { close: () => void }) {
   }
   const h = header(s, site);
   return (
-    <Subject kind="cal" id={pointKey(s.target, fromOf(s.origin))}>
+    <Point id={pointKey(s.target, fromOf(s.origin))}>
       <div className={styles.sheetBody}>
         <p className={cx(text.b, styles.sheetSub)}>
           {h.title} · {h.sub.toLowerCase()}
@@ -420,7 +419,7 @@ function CalibrateProblemInner({ close }: { close: () => void }) {
         <LitStop s={s} practice={practice} site={site} where="list" />
         <Answers s={s} shell="phone" onDone={(toList) => (toList ? navigate('workshop/calibrate/strips', { replace: true }) : close())} />
       </div>
-    </Subject>
+    </Point>
   );
 }
 

@@ -2,83 +2,69 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-/* A native range input drawn as the design's slider (ui.css's .sld).
+/* React Aria's slider drawn as the design's slider (ui.css's .sld).
  *
- * The input is the whole row: --h tall (44 px on the phone). Inside it the
- * painted part (the track and the thumb at either end) is inset by --p on
- * every side, so the focus ring, an outline at an offset of 3 px minus
- * --p, sits 3 px outside the painted part and never around the row:
+ * The track is the row a pointer moves it by: --h tall (44 px on the
+ * phone). It is inset by half a thumb at each end, so the thumb's center
+ * runs over the track's own width; the painted bar (::before) reaches out
+ * under the thumb at either end:
  *
- *   --k  the thumb's drawn size      --t  the track's height
- *   --p  (--h − --k) / 2: the input's padding at its ends, the same as the
- *        room above and below the thumb
+ *   --k  the thumb's drawn size      --t  the bar's height
  *
- * The thumb's center runs from --k/2 to the track's end minus --k/2, and
- * the fill is painted to the same point: --lo and --hi are fractions of
- * that run (set by the component), --zero is where a signed slider's zero
- * mark is. */
-.range {
+ * --lo and --hi are fractions of the run (set by the component), --zero is
+ * where a signed slider's zero mark is. */
+.track {
   --h: var(--hit-phone);
   --k: 28px;
   --t: 8px;
-  --p: calc((var(--h) - var(--k)) / 2);
   --fill: var(--t1);
   --track-color: var(--track);
-  --run: calc(100% - var(--k));
-  --from: calc(var(--k) / 2 + var(--lo) * var(--run));
-  --to: calc(var(--k) / 2 + var(--hi) * var(--run));
-  --mark: calc(var(--k) / 2 + var(--zero) * var(--run));
-  appearance: none;
-  -webkit-appearance: none;
-  display: block;
-  width: 100%;
+  position: relative;
   height: var(--h);
-  margin: 0;
-  padding: 0 var(--p);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  pointer-events: none; /* the grip around it takes the pointer (rangeInput.ts); the keyboard is its own */
-}
-
-/* The grip: the row a pointer moves the slider by. Up and down scroll the page. */
-.grip {
-  display: block;
+  margin: 0 calc(var(--k) / 2);
   cursor: pointer;
   touch-action: pan-y;
   -webkit-user-select: none;
   user-select: none;
 }
 
-:global(html[data-shell='desktop']) .range {
+:global(html[data-shell='desktop']) .track {
   --h: 28px;
   --k: 24px;
 }
 
-/* The track: --track-color, filled with --fill from --lo to --hi. */
-.range::-webkit-slider-runnable-track {
-  height: var(--t);
+/* The bar: --track-color, filled with --fill from --lo to --hi. */
+.track::before {
+  content: '';
+  position: absolute;
+  inset: calc((var(--h) - var(--t)) / 2) calc(var(--k) / -2);
   border-radius: var(--radius-4);
   background:
-    linear-gradient(90deg, transparent var(--from), var(--fill) var(--from), var(--fill) var(--to), transparent var(--to)),
+    linear-gradient(90deg, transparent calc(var(--k) / 2 + var(--lo) * (100% - var(--k))), var(--fill) calc(var(--k) / 2 + var(--lo) * (100% - var(--k))), var(--fill) calc(var(--k) / 2 + var(--hi) * (100% - var(--k))), transparent calc(var(--k) / 2 + var(--hi) * (100% - var(--k)))),
     var(--track-color);
 }
 
-.range::-moz-range-track {
-  height: var(--t);
-  border-radius: var(--radius-4);
-  background:
-    linear-gradient(90deg, transparent var(--from), var(--fill) var(--from), var(--fill) var(--to), transparent var(--to)),
-    var(--track-color);
+/* A plain slider is filled from the very start of its bar. */
+.track:not(.signed) {
+  --lo: -1;
 }
 
-/* The thumb: warm ivory, lifted off the track by a dark ring. */
-.range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
+/* The speed slider's zero mark: a line taller than the bar. */
+.signed::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--zero) * 100% - 1px);
+  top: calc((var(--h) - var(--t)) / 2 - 5px);
+  width: 2px;
+  height: calc(var(--t) + 10px);
+  background: var(--t1);
+}
+
+/* The thumb: warm ivory, lifted off the bar by a dark ring. */
+.thumb {
+  top: 50%;
   width: var(--k);
   height: var(--k);
-  margin-top: calc((var(--t) - var(--k)) / 2);
-  border: 0;
   border-radius: var(--radius-pill);
   background: var(--real);
   box-shadow:
@@ -87,64 +73,27 @@
   transition: background-color var(--dur-step);
 }
 
-.range::-moz-range-thumb {
-  width: var(--k);
-  height: var(--k);
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--real);
-  box-shadow:
-    0 0 0 3px var(--knob-ring),
-    0 2px 6px var(--shadow); /* not text: the thumb's ring and shadow */
-}
-
-/* A plain slider is filled from the very start of its track. */
-.range:not(.signed) {
-  --from: 0px;
-}
-
-/* The speed slider's zero mark: a line taller than the track, in the middle of the run. */
-.signed {
-  background: linear-gradient(90deg, transparent calc(var(--mark) - 1px), var(--t1) calc(var(--mark) - 1px), var(--t1) calc(var(--mark) + 1px), transparent calc(var(--mark) + 1px)) content-box no-repeat center / 100% calc(var(--t) + 10px);
-}
-
-.grip:hover .range::-webkit-slider-thumb {
+.thumb[data-hovered] {
   background: var(--real-hover);
 }
 
-.grip:hover .range::-moz-range-thumb {
-  background: var(--real-hover);
-}
-
-.range[data-dragging]::-webkit-slider-thumb {
-  background: var(--real-press);
-}
-
-.range[data-dragging]::-moz-range-thumb {
+.thumb[data-dragging] {
   background: var(--real-press);
 }
 
 /* Keyboard focus: the warm ring, 3 px outside the painted slider. */
-.range:focus-visible {
+.track:has(.thumb[data-focus-visible])::before {
   outline: var(--focus-width) solid var(--focus);
-  outline-offset: calc(var(--focus-offset) - var(--p));
+  outline-offset: calc(var(--focus-offset) + (var(--k) - var(--t)) / 2);
 }
 
 /* Disabled or last known: the thumb goes flat, the fill steps down. */
-.range:disabled {
+.track[data-disabled] {
   --fill: var(--dis-chosen-text);
-}
-
-.grip:has(.range:disabled) {
   cursor: default;
 }
 
-.range:disabled::-webkit-slider-thumb {
-  background: var(--dis-chosen-fill);
-  box-shadow: inset 0 0 0 1.5px var(--edge);
-}
-
-.range:disabled::-moz-range-thumb {
+.thumb[data-disabled] {
   background: var(--dis-chosen-fill);
   box-shadow: inset 0 0 0 1.5px var(--edge);
 }

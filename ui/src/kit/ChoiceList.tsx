@@ -17,7 +17,7 @@ import type { ReactNode } from 'react';
 import type { Key } from 'react-aria-components';
 import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { Icon } from './Icon.tsx';
-import { defined, Reasoned, useGated, type Gated } from './control.tsx';
+import { defined, Reasoned, useGate, type Gated } from './reason.tsx';
 import styles from './ChoiceList.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -39,9 +39,9 @@ export interface ChoiceListProps extends Gated {
 }
 
 export function ChoiceList({ label, rows, value, onChange, ...gate }: ChoiceListProps) {
-  const { isDisabled, reason, report, guard } = useGated(gate);
+  const { isDisabled, reason } = useGate(gate);
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
+    <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) => (
         <ToggleButtonGroup
           className={cx(styles.list)}
@@ -51,11 +51,10 @@ export function ChoiceList({ label, rows, value, onChange, ...gate }: ChoiceList
           disallowEmptySelection
           selectedKeys={[value]}
           isDisabled={isDisabled}
-          // Reported in the render: a choice runs the handler committed at its event, with the option it pressed (committed.ts).
-          onSelectionChange={report('change', (keys: Set<Key>) => {
+          onSelectionChange={(keys: Set<Key>) => {
             const [k] = keys;
             if (k !== undefined) onChange?.(String(k));
-          })}
+          }}
           {...defined({ 'aria-describedby': describedBy })}
         >
           {rows.map((r) => (

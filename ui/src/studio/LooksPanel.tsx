@@ -21,7 +21,6 @@ import { act } from '../api/client.ts';
 import { AskDialog, RenameDialog, said } from '../app/LookDialogs.tsx';
 import { wherePlaces } from '../app/manage.ts';
 import { Menu } from '../kit/Overlays.tsx';
-import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { Link } from '../app/Link.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { manageActions, manageLabel } from './manageMenu.ts';
@@ -72,9 +71,8 @@ function Seen({ url }: { url: string }) {
 
 function ItemRow({ look, on, where, disabled, own, onTry, onDialog, onEdit, within }: { within: { el: Element; width: number } | null; look: LibraryLook; on: string | null; where: readonly string[]; disabled: string | null; own: string | null; onTry: (l: LibraryLook) => void; onDialog: (kind: 'rename' | 'delete' | 'restore', l: LibraryLook) => void; onEdit: ((l: LibraryLook) => void) | undefined }) {
   const [error, setError] = useState<string | null>(null);
-  // The manage menu's Duplicate and Favorite: one completed action each on the library, no light, naming the look of
-  // the row's subject (kind library, decision 31).
-  const { id } = useSubjectOf(['library'], 'ItemRow');
+  // The manage menu's Duplicate and Favorite: one completed action each on the library, no light, naming the row's look.
+  const id = look.id;
   const manageLook = (which: string): Promise<string | null> =>
     which === 'duplicate' ? act('looks.duplicate', { look: id }).outcome.then(said) : act('looks.favorite', { look: id, favorite: !look.favorite }).outcome.then(said);
   const drag = (e: DragEvent) => {
@@ -307,9 +305,7 @@ export const LooksPanel = memo(function LooksPanel({
           <div className={styles.listWrap}>
             <ul className={styles.list} aria-label={WORDS.looks}>
               {list.map((l) => (
-                <Subject key={l.id} kind="library" id={l.id}>
-                  <Item within={within} look={l} on={on.get(l.id) ?? null} where={whereOf.get(l.id) ?? NONE} disabled={disabled} own={reasonFor?.(l) ?? null} onTry={tryHere} onDialog={onDialog} onEdit={onEdit} />
-                </Subject>
+                  <Item key={l.id} within={within} look={l} on={on.get(l.id) ?? null} where={whereOf.get(l.id) ?? NONE} disabled={disabled} own={reasonFor?.(l) ?? null} onTry={tryHere} onDialog={onDialog} onEdit={onEdit} />
               ))}
             </ul>
             <div className={styles.fade} aria-hidden="true" />
@@ -334,14 +330,10 @@ export const LooksPanel = memo(function LooksPanel({
         </>
       )}
       {dialog?.kind === 'rename' && (
-        <Subject kind="library" id={dialog.look.id}>
-          <RenameDialog look={dialog.look} onDone={() => setDialog(null)} />
-        </Subject>
+        <RenameDialog key={dialog.look.id} look={dialog.look} onDone={() => setDialog(null)} />
       )}
       {(dialog?.kind === 'delete' || dialog?.kind === 'restore') && (
-        <Subject kind="library" id={dialog.look.id}>
-          <AskDialog kind={dialog.kind} look={dialog.look} on={wherePlaces(dialog.look.id, house?.looks)} desk onDone={() => setDialog(null)} />
-        </Subject>
+        <AskDialog key={dialog.look.id} kind={dialog.kind} look={dialog.look} on={wherePlaces(dialog.look.id, house?.looks)} desk onDone={() => setDialog(null)} />
       )}
     </section>
   );

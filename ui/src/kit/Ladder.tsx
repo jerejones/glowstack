@@ -15,7 +15,7 @@ import { Icon } from './Icon.tsx';
 import { ChipRow } from './Chip.tsx';
 import { startFor } from './chipRow.ts';
 import type { Option } from './Choice.tsx';
-import { defined, Guarded, useGated, useSharedReason, type Gated } from './control.tsx';
+import { defined, useGate, useSharedReason, type Gated } from './reason.tsx';
 import styles from './Ladder.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -30,12 +30,10 @@ export interface LadderProps extends Gated {
 }
 
 export function Ladder({ label, rungs, value, onChange, showChosen = false, ...gate }: LadderProps) {
-  const { isDisabled, reason, report, guard } = useGated(gate);
+  const { isDisabled, reason } = useGate(gate);
   return (
     <ChipRow label={label} reason={reason}>
-      <Guarded guard={guard}>
-      <Rungs label={label} rungs={rungs} value={value} isDisabled={isDisabled} showChosen={showChosen} {...defined({ onChange: onChange && report('change', onChange) })} />
-      </Guarded>
+      <Rungs label={label} rungs={rungs} value={value} isDisabled={isDisabled} showChosen={showChosen} {...defined({ onChange })} />
     </ChipRow>
   );
 }

@@ -23,7 +23,6 @@
 // Open still live); practice mode (the cool bar under its first
 // line). No three.js: this module and what it imports draw no house.
 
-import { Subject } from '../kit/subject.ts';
 import { useLink } from '../api/connection.ts';
 import { lookRef } from '../app/lookRef.ts';
 import type { HouseLook } from '../api/model.ts';
@@ -97,10 +96,7 @@ export function DashCard() {
         {stack(withLeaving(looks, leaving)).map(({ look: l, kind, over }) => (
           <li key={l.id} data-look={l.id}>
             {over && <Over words={over} />}
-            {/* The card's look is its subject (decision 31), as on Tonight. */}
-            <Subject kind="look" id={l.id}>
-              {one(l, kind === 'line')}
-            </Subject>
+            {one(l, kind === 'line')}
           </li>
         ))}
       </ol>

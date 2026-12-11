@@ -8,9 +8,9 @@
 // of dots"). A dimmer's strip, with no look behind it, is drawn in
 // --lit-warm.
 //
-// Like the slider it is a native <input type="range">, the whole row, with
-// the ring 3 px outside the painted strip; it reports the same way
-// (Slider.tsx says how a screen should throttle what it sends). `size`:
+// Like the slider it is React Aria's Slider with the track's own touch
+// handling, and it feeds its setting the same way (Slider.tsx). Shift and
+// an arrow step a tenth. `size`:
 //
 //   card  a look's card and a dimmer's row: a 20 px strip in a 44 px row
 //         on the phone, 14 px in a 24 px row at a desk (d-states)
@@ -20,12 +20,12 @@
 // level) and the thumb goes flat. `limited` puts the amber bolt before the
 // number: the power supply is holding the lights back.
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Slider as AriaSlider, SliderThumb, SliderTrack } from 'react-aria-components';
 import { Icon } from './Icon.tsx';
-import type { RangeProps } from './Slider.tsx';
-import { useRangeInput } from './rangeInput.ts';
-import { Reasoned, useGated } from './control.tsx';
-import { fraction, shiftStep, spokenPercent } from './range.ts';
+import { useRange, useValueText, type RangeProps } from './Slider.tsx';
+import { defined, Reasoned, useGate } from './reason.tsx';
+import { fraction, shiftStep, spokenPercent } from './units.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './BrightnessStrip.module.css';
 import { cx } from '../styles/cx.ts';
@@ -56,10 +56,28 @@ export interface BrightnessStripProps extends RangeProps {
 }
 
 export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, shows, lowered, noSun = false, noNumber = false, aside, setting, ...gate }: BrightnessStripProps) {
-  const { isDisabled, reason, report, claim, touched, guard } = useGated(gate);
-  const { inputRef, gripProps, dragging, onInput } = useRangeInput({ min, max, step, claim, touched, report, setting });
+  const { isDisabled, reason } = useGate(gate);
   const pct = Math.round(value);
-  const spoken = spokenPercent(pct, limited, shows) + (lowered ? `; lowered by the dimmers: ${lowered}` : '');
+  const input = useValueText(spokenPercent(pct, limited, shows) + (lowered ? `; lowered by the dimmers: ${lowered}` : ''));
+  // Shift and an arrow: a tenth (D3a's desk keys; review 1, S2), a committed step as the arrows are. A listener on the
+  // input itself runs before React's (delegated at the root), so the slider's own arrow step never runs.
+  const range = useRange({ value, min, max, step, setting }, isDisabled);
+  const latest = useRef({ value, min, max, setting });
+  latest.current = { value, min, max, setting };
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    const onKey = (e: KeyboardEvent) => {
+      const l = latest.current;
+      const next = shiftStep(e, l.value, l.min, l.max);
+      if (next === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (next !== l.value) l.setting?.commit(next);
+    };
+    el.addEventListener('keydown', onKey);
+    return () => el.removeEventListener('keydown', onKey);
+  }, [input]);
   const number = (
     <span className={cx(styles.pct)} aria-hidden="true">
       {limited && <Icon name="bolt" size={18} className={cx(styles.bolt)} />}
@@ -68,55 +86,44 @@ export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, co
   );
   const sun = !noSun && <Icon name="sun" size={size === 'big' ? 22 : 18} className={cx(styles.sun)} />;
   const strip = (describedBy: string | undefined) => (
-    <span className={cx(styles.grip)} {...gripProps}>
-      <input
-        ref={inputRef}
-        type="range"
-        className={cx(styles.strip)}
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        disabled={isDisabled}
-        aria-label={label}
-        aria-valuetext={spoken}
-        data-track="strip"
-        style={vars({ '--at': fraction(value, min, max), ...(colors?.length ? { '--look': lookGradient(colors) } : {}) })}
-        onChange={(e) => onInput(Number(e.currentTarget.value))}
-        // Shift and an arrow: a tenth (D3a's desk keys; review 1, S2), a completed step as the input's own arrows are.
-        onKeyDown={(e) => {
-          const next = shiftStep(e, value, min, max);
-          if (next === null) return;
-          e.preventDefault();
-          if (next !== value) onInput(next);
-        }}
-        {...(describedBy ? { 'aria-describedby': describedBy } : {})}
-        {...(dragging ? { 'data-dragging': '' } : {})}
-      />
-    </span>
+    <SliderTrack className={cx(styles.strip)} data-track="strip" {...range.track} style={{ ...vars({ '--at': fraction(value, min, max), ...(colors?.length ? { '--look': lookGradient(colors) } : {}) }), touchAction: 'pan-y' }}>
+      <SliderThumb className={cx(styles.thumb)} inputRef={input} style={{ touchAction: 'pan-y' }} {...defined({ 'aria-describedby': describedBy })} />
+    </SliderTrack>
   );
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
-      {(describedBy) =>
-        heading ? (
-          // Adjust's form: the sun, the word and the number on one line, the strip the whole width under them.
-          <div className={cx(styles.stack, styles[size], isDisabled && styles.off)}>
-            <div className={cx(styles.headLine)}>
+    <Reasoned reason={reason} disabled={isDisabled} block>
+      {(describedBy) => (
+        <AriaSlider
+          className={cx(heading ? styles.stack : styles.row, styles[size], isDisabled && styles.off)}
+          aria-label={label}
+          value={value}
+          minValue={min}
+          maxValue={max}
+          step={step}
+          isDisabled={isDisabled}
+          onChange={range.onChange}
+          onChangeEnd={range.onChangeEnd}
+        >
+          {heading ? (
+            // Adjust's form: the sun, the word and the number on one line, the strip the whole width under them.
+            <>
+              <div className={cx(styles.headLine)}>
+                {sun}
+                <span className={cx(styles.heading)}>{heading}</span>
+                {aside}
+                {number}
+              </div>
+              {strip(describedBy)}
+            </>
+          ) : (
+            <>
               {sun}
-              <span className={cx(styles.heading)}>{heading}</span>
-              {aside}
-              {number}
-            </div>
-            {strip(describedBy)}
-          </div>
-        ) : (
-          <div className={cx(styles.row, styles[size], isDisabled && styles.off)}>
-            {sun}
-            {strip(describedBy)}
-            {!noNumber && number}
-          </div>
-        )
-      }
+              {strip(describedBy)}
+              {!noNumber && number}
+            </>
+          )}
+        </AriaSlider>
+      )}
     </Reasoned>
   );
 }

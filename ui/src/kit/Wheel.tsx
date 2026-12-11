@@ -23,11 +23,10 @@
 // with nothing on, and the thumb goes flat.
 
 import { useEffect, useRef, useState, type KeyboardEvent, useLayoutEffect } from 'react';
-import { usePointerDrag } from './usePointerDrag.ts';
-import type { Point } from './arbiter.ts';
-import type { Setting } from './setting.ts';
+import { usePointerDrag, type Point } from './usePointerDrag.ts';
+import type { Feed } from './useDragValue.ts';
 import { colorName, fromWheel, type WheelPoint } from './ledColor.ts';
-import { defined, Reasoned, useGated, type Gated } from './control.tsx';
+import { defined, Reasoned, useGate, type Gated } from './reason.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Wheel.module.css';
@@ -35,8 +34,8 @@ import { cx } from '../styles/cx.ts';
 
 export interface WheelProps extends Gated {
   value: WheelPoint;
-  /** What it feeds (setting.ts): a press's points, delivered by the press, and a key's step, a completed change. */
-  setting?: Setting<WheelPoint> | undefined;
+  /** What it feeds: a drag's points, and a key's step as a whole change. */
+  setting?: Feed<WheelPoint> | undefined;
   /** The drawn size in px; the phone's is 264. */
   size?: number;
 }
@@ -60,7 +59,7 @@ const wrap = (h: number) => ((h % 360) + 360) % 360;
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
 export function Wheel({ value, setting, size = 264, ...gate }: WheelProps) {
-  const { isDisabled, reason, report, claim, touched, guard } = useGated(gate);
+  const { isDisabled, inert, reason } = useGate(gate);
   const canvas = useRef<HTMLCanvasElement>(null);
   const disc = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -112,9 +111,8 @@ export function Wheel({ value, setting, size = 264, ...gate }: WheelProps) {
   // it; a finger that starts sideways, or a mouse, drags the thumb. What each
   // gives the setting is the press's to carry out.
   const drag = usePointerDrag({
-    claim,
-    touched,
-    settings: setting ? [setting] : [],
+    inert,
+    values: setting ? [setting] : [],
     view: (v) => setDragging(v === 'dragging'),
     ended: () => setDragging(false),
     act: (a, p) => {
@@ -125,7 +123,7 @@ export function Wheel({ value, setting, size = 264, ...gate }: WheelProps) {
     },
   });
 
-  const complete = report('complete', (p: WheelPoint) => setting?.complete(p));
+  const complete = (p: WheelPoint) => setting?.commit(p);
   const key = (e: KeyboardEvent) => {
     const v = latest.current;
     const big = e.shiftKey ? 3 : 1;
@@ -166,13 +164,10 @@ export function Wheel({ value, setting, size = 264, ...gate }: WheelProps) {
   const tx = Math.sin(rad) * value.sat;
   const ty = -Math.cos(rad) * value.sat;
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard}>
+    <Reasoned reason={reason} disabled={isDisabled}>
       {(describedBy) => (
         <div
-          ref={(node) => {
-            disc.current = node;
-            drag.ref(node);
-          }}
+          ref={disc}
           className={cx(styles.disc, isDisabled && styles.off)}
           data-drag
           style={vars({ '--size': `${size}px`, '--x': tx, '--y': ty, '--c': cssColor(...rgb) })}

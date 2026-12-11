@@ -8,29 +8,28 @@
 // shows only while holding Space does the same (the studio's rule 4);
 // otherwise the hand.
 //
-// A hold begun is the chip's gesture: its start and end report through the
-// kit's guard, so a press that starts while the chip is inert shows
-// nothing. A hold the chip cannot end (it became inert while held) is
+// A hold begun is the chip's gesture: a disabled chip takes no press. A
+// hold the chip cannot end (it became inert while held) is
 // ended by its screen (the studio ends a hold when the link is lost).
 
 import { Button as AriaButton } from 'react-aria-components';
-import { Reasoned, useGated, type Gated } from './control.tsx';
+import { Reasoned, useGate, type Gated } from './reason.tsx';
 import { Icon } from './Icon.tsx';
 import styles from './HoldChip.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
 export function HoldChip({ cap = false, onHold, ...gate }: Gated & { cap?: boolean; onHold?: (held: boolean) => void }) {
-  const { isDisabled, reason, report, guard } = useGated(gate);
+  const { isDisabled, reason } = useGate(gate);
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard}>
+    <Reasoned reason={reason} disabled={isDisabled}>
       {(describedBy) => (
         <AriaButton
           className={cx(text.m, styles.hold)}
           isDisabled={isDisabled}
           data-hold
           {...(describedBy ? { 'aria-describedby': describedBy } : {})}
-          {...(onHold ? { onPressStart: report('holdStart', () => onHold(true)), onPressEnd: report('holdEnd', () => onHold(false)) } : {})}
+          {...(onHold ? { onPressStart: () => onHold(true), onPressEnd: () => onHold(false) } : {})}
         >
           {cap ? (
             <kbd className={cx(text.m, styles.kbd)} data-cap="space">

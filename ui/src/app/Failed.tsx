@@ -7,7 +7,6 @@ import { newestFailed, publish, subscribeFailed } from './failed.ts';
 import text from '../styles/type.module.css';
 import styles from './Failed.module.css';
 import { cx } from '../styles/cx.ts';
-import { useHeld } from './pressHold.ts';
 
 /** The surface a control is drawn in, whose dock says its failures (the phone's screen, or a sheet over it); null: none. */
 const Surface = createContext<string | null>(null);
@@ -27,8 +26,7 @@ export function Failed({ children, className }: { children: string | null | unde
     publish(surface, mine, children || null);
     return () => publish(surface, mine, null);
   }, [children, surface]);
-  // Its line where the control is, too, arrives at the lift while a pointer is down (R2-M2).
-  const shown = useHeld(children || null);
+  const shown = children || null;
   if (!shown) return null;
   return (
     <p className={cx(text.m, className)} {...(surface === null ? { role: 'alert' } : {})}>
@@ -54,9 +52,7 @@ export function FailSurface({ children, sheet = false }: { children: ReactNode; 
 
 /** FailDock is a surface's one place for a change that did not take: the newest, in view, announced. */
 function FailDock({ surface, sheet }: { surface: string; sheet: boolean }) {
-  // A failure surface appearing covers what is under it: while a pointer is down it waits for the lift (FX1c, review
-  // 2, R2-M2; app/pressHold.ts).
-  const words = useHeld(useSyncExternalStore(subscribeFailed, () => newestFailed(surface)));
+  const words = useSyncExternalStore(subscribeFailed, () => newestFailed(surface));
   return (
     <div className={cx(styles.dock, sheet && styles.inSheet)} data-fail-dock={sheet ? 'sheet' : 'screen'}>
       {/* An alert only while it has words: announced as they are put in, and no empty alert on every screen. */}

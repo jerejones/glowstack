@@ -5,8 +5,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { askFit, fitDrawn, holdEnd, watchFirstScreen } from '../app/firstScreen.ts';
 import { barTopAtFirst, fitStage } from '../app/tonight.ts';
-import { isPressed, onPressChange } from '../app/pressHold.ts';
-import { useCommitted } from '../kit/committed.ts';
 
 /** The room left between a control made whole and the pinned band's top edge (fitStage's gap). */
 const GAP = 8;
@@ -39,7 +37,7 @@ export function useFitStage(
    * starts (data-fit-anchor), so it cannot swing. cover: what else is pinned while it shows, found in the page (the
    * screen's dock for failures), whose height the bar gives up too. set: what is on the screen, by id (Tonight's
    * cards as drawn). Given, the fit runs when it changes, the window's size or the text size changes, a sheet comes
-   * to rest, or a press that held a fit lifts; a change of a part's height alone (a card's words wrapping to another
+   * to rest; a change of a part's height alone (a card's words wrapping to another
    * line when the server says more) does not run it, so the picture, and what is above the part that grew, stay
    * where they are and what is under it moves down (T-house). Not given, every change of a part runs it.
    */
@@ -51,7 +49,11 @@ export function useFitStage(
   const cover = opts?.cover;
   const set = opts?.set;
   // The set as committed, for the effect's measures; and the effect's measure, for a change of the set.
-  const setNow = useCommitted(set);
+  const setRef = useRef(set);
+  useLayoutEffect(() => {
+    setRef.current = set;
+  });
+  const setNow = () => setRef.current;
   const measureNow = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -60,11 +62,7 @@ export function useFitStage(
     const sliding = () => typeof el.getAnimations === 'function' && typeof CSSTransition !== 'undefined' && el.getAnimations().some((a) => a instanceof CSSTransition && a.transitionProperty === 'transform' && a.playState !== 'finished');
     const first = watchFirstScreen(() => measure(true));
     let unhold = holdEnd(el);
-    // How many times the fit has changed the picture's height (data-fits), so a read can say none did during a press.
-    // While a pointer is down the fit does not run (FX1c, review 2, R2-M2): what would change a height waits for the
-    // lift too (app/pressHold.ts), and at the lift both happen together, the fit measured once the press is
-    // delivered. A measure asked meanwhile is kept for then.
-    let waiting = false;
+    // How many times the fit has changed the picture's height (data-fits).
     let applied: number | undefined = undefined;
     let fits = 0;
     // What the cut step gave or took at the last measure with the page at its top.
@@ -109,15 +107,10 @@ export function useFitStage(
         if (stage && last && el.dataset.fitAt) el.dataset.fitAt = `${Math.round(stage.getBoundingClientRect().top + window.scrollY)}|${Math.round(last.getBoundingClientRect().bottom + window.scrollY)}`;
         return;
       }
-      if (isPressed()) {
-        waiting = true;
-        return;
-      }
       // While the screen's own slide runs (a sheet arriving), its parts are drawn off where they lie, and a fit made
       // there reads every top off by what is left of the slide: under a pixel at the slide's tail, which a rounded
       // reading takes for rest (FX1d). None is made, so none is drawn or taken as done; the slide's end (rested) makes it.
       if (sliding()) return;
-      waiting = false;
       ran = runsFor();
       const stage = el.querySelector('section[data-house]');
       const last = el.querySelector(end);
@@ -350,9 +343,6 @@ export function useFitStage(
     el.addEventListener('transitionend', rested);
     // A slide cut short (taken over, or its screen's transition changed) ends as well: measured where it stopped.
     el.addEventListener('transitioncancel', rested);
-    const lifted = onPressChange(() => {
-      if (!isPressed() && waiting) measure(true);
-    });
     measureNow.current = () => measure();
     el.dataset.fits = '0';
     watch();
@@ -364,7 +354,6 @@ export function useFitStage(
       above.disconnect();
       el.removeEventListener('transitionend', rested);
       el.removeEventListener('transitioncancel', rested);
-      lifted();
       measureNow.current = null;
     };
   }, [el, end, least, pinned, dropping, cover]);

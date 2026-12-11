@@ -9,9 +9,7 @@ import {
   answers, boxOf, header, leftLine, litLine, padButton, calibrateIt, clockTime, savedNow, type SaveRef, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
-import { CAL_THINGS, retryWords } from './cal.ts';
-import { foreign } from '../../kit/members.ts';
-import type { Touch } from '../../api/model.ts';
+import { retryWords } from './cal.ts';
 
 const site = { strips: [{ id: 'shed-eave', name: 'Shed eave', first: 100, last: 599 }, { id: 'fence-w7', name: 'Fence w7', first: 600, last: 699 }] } as unknown as Site;
 
@@ -188,19 +186,6 @@ test('the Strips detail lists the lights Calibrate recorded as out, keyed by con
   const many = session({ strips: [strip('shed-eave', 'Shed eave', { out: [{ light: 1, controller: 'shed', index: 99 }], out_more: 5 }), strip('fence-w7', 'Fence w7', { out_more: 1 })] });
   assert.deepEqual(outsMore(many), ['5 more lights on Shed eave are recorded as out. Take one above back and the next is listed.', '1 more light on Fence w7 is recorded as out. Take one above back and the next is listed.']);
   assert.deepEqual(outsMore(s), []);
-});
-
-test('the pad ends on another hand\'s change of the session, never on this screen\'s own (decision 34; review 3, N1)', () => {
-  const t = (things: string[], by: Partial<Touch['by']>): Touch => ({ v: 1, by: { kind: 'screen', label: 'x', ...by }, things });
-  const ends = (w: Touch[], gap = false) => foreign(w, gap, CAL_THINGS, 'Phone');
-  assert.equal(ends([t(['cal:light'], { screen: 'Desk' })]), true, "another screen's Stop");
-  assert.equal(ends([t(['cal:light'], { screen: 'Phone' })]), false, "this screen's own Stop");
-  assert.equal(ends([t(['cal:light'], { kind: 'calibration', label: 'Calibration' })]), true, 'the lease running out');
-  assert.equal(ends([t(['cal:anchors'], { kind: 'system', label: 'Config reload' })]), true, 'a reload');
-  assert.equal(ends([t(['cal:session'], { screen: 'Desk' })]), true, "another screen's press");
-  assert.equal(ends([t(['cal:session'], { screen: 'Phone' })]), false, "this screen's own press");
-  assert.equal(ends([t(['look:L/settings/color'], { screen: 'Desk' })]), false, 'a write of something else');
-  assert.equal(ends([], true), true, 'a gap: writes no longer listed');
 });
 
 test('a save whose answer was not "done" says so in its own words; with no answer, what is set only from the read after (WS3; FX3b review 1, M1)', () => {

@@ -4,9 +4,8 @@
 
 // What Calibrate's presses send (W3a, W3b, W8). Each is a completed press,
 // named for the point its screen
-// showed: the point is the screen's subject (decision 31; <Subject
-// kind="cal" id={pointKey(…)}>), so another point is another instance, and
-// every press names it in `expect` (decision 19), so a press that reaches
+// showed: <Point id={pointKey(…)}> opens it, keyed so another point is
+// another instance, and every press names it in `expect` (decision 19), so a press that reaches
 // the server after another screen has moved the session on does nothing
 // and the screen shows where it is. A press that changes a measurement or
 // the walk also names the session's revision shown (`rev`; review 1, M4):
@@ -21,7 +20,7 @@
 import { act } from '../../api/client.ts';
 import type { Sent } from '../../api/http.ts';
 import type { Target } from '../../api/model.ts';
-import { useSubjectOf } from '../../kit/subject.ts';
+import { createContext, createElement, Fragment, useContext, type ReactNode } from 'react';
 
 /** From: where a point was opened from, so the session returns there afterwards; strip, along a strip from progress by strip (FX3b, WS5). */
 export type From = 'walk' | 'corner' | 'progress' | 'strip';
@@ -34,7 +33,7 @@ export function fromOf(origin: string | undefined): From {
   return origin === 'corner' || origin === 'progress' || origin === 'strip' ? origin : 'walk';
 }
 
-/** pointKey is a point (and where it was opened from) as a subject's id: another point is another instance. */
+/** pointKey is a point (and where it was opened from) as one string: another point is another instance. */
 export function pointKey(t: Target | null | undefined, from: From = 'walk'): string {
   if (!t) return 'none';
   return [t.kind, t.run ?? '', t.node ?? '', t.end ?? '', t.from ?? '', t.to ?? '', from].join('|');
@@ -53,14 +52,28 @@ export function targetOf(key: string): { target: Target; from: From } | null {
   return { target: t, from: fromOf(from) };
 }
 
+const PointId = createContext<string | null>(null);
+
+/** Point opens one point (its pointKey) for the presses under it: keyed, so another point is another instance. */
+export function Point({ id, children }: { id: string; children: ReactNode }) {
+  return createElement(PointId.Provider, { value: id }, createElement(Fragment, { key: id }, children));
+}
+
+/** usePointKey is the open point's key; it throws outside a Point. */
+export function usePointKey(): string {
+  const id = useContext(PointId);
+  if (id === null) throw new Error('no calibrate point open here: wrap the screen in <Point id={pointKey(…)}>');
+  return id;
+}
+
 /**
- * useCalActs are the presses on one point: the screen's subject. Each names
+ * useCalActs are the presses on one point: the open Point's. Each names
  * the point (and, for a confirm, the light shown) as what its screen
  * showed; the server refuses one that no longer holds, doing nothing.
  */
 export function useCalActs() {
-  // The point is the subject's id (pointKey), carried as it is: the server reads it (calibrate.PointOf).
-  const { id } = useSubjectOf(['cal'], 'useCalActs');
+  // The point's key (pointKey), carried as it is: the server reads it (calibrate.PointOf).
+  const id = usePointKey();
   return {
     /** The warm Start: the one press that lights anything (the ruler on this point), naming the idle view it was pressed on (its revision; review 2, M1): after any Start, Stop or lease in between it is refused. */
     start: (from: OpenedFrom, rev: number): Sent => act('cal.start', { point: id, from, expect: { idle: true, rev } }),

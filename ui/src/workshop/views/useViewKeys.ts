@@ -15,7 +15,7 @@ import type { StageAPI } from '../../app/HouseStage.tsx';
 import { keyFor, whereOf } from '../../app/keys.ts';
 import { factsOf, keyOf, passOn, turnHouse } from '../../app/deskKeys.ts';
 import { directionOf, step } from '../../app/walk.ts';
-import { useCommitted } from '../../kit/committed.ts';
+import { useLatest } from '../../kit/useLatest.ts';
 
 export interface ViewKeys {
   walking: boolean;
@@ -29,7 +29,7 @@ export interface ViewKeys {
 }
 
 export function useViewKeys(keys: ViewKeys): void {
-  const ref = useCommitted(keys);
+  const ref = useLatest(keys);
   const at = useRef<number | null>(null);
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -40,7 +40,7 @@ export function useViewKeys(keys: ViewKeys): void {
       if (!key) return;
       const k = ref();
       if (!k.walking) at.current = null;
-      const a = keyFor(key, 'view', { waiting: false, canPutOn: false, pending: false, sub: false, chosen: k.chosen, holding: false, walking: k.walking, place: false });
+      const a = keyFor(key, 'view', { waiting: false, canPutOn: false, sub: false, chosen: k.chosen, holding: false, walking: k.walking, place: false });
       if (a === 'native') return;
       e.preventDefault();
       e.stopPropagation();

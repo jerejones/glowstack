@@ -19,9 +19,8 @@
 //   show.undo      the editor's Undo (Ctrl Z there) and show.redo, its Redo:
 //                  the step the server offers for the show the editor was
 //                  opened for (decision 35), named with that show.
-//   show.discard   "Throw away the changes" of the show in view: an end of
-//                  private work, held as one (app/lock.ts, ending()),
-//                  naming the view's version; a step of the editor's undo.
+//   show.discard   "Throw away the changes" of the show in view, naming the
+//                  view's version; a step of the editor's undo.
 //   show.save      Save (every changed show in the opened show's closure,
 //                  each with the version and the saved revision shown) or
 //                  Save as a new show (with a name); changes no light.
@@ -30,24 +29,17 @@
 //   show.put_on    the warm button: the opened show, at the saved version
 //                  shown.
 //
-// Every change asks the lock first (app/lock.ts): while an end of this
-// screen's private work is unanswered (a discard, or the studio's try-on
-// ends), nothing is sent, so an end and a later change are never both on
-// their way. A press that adds, takes out, moves or undoes members of the
-// timeline ends every press first (decision 31).
+// Each hook takes the ids it names (the show, and its cue or act) from its
+// caller; a component for one cue or act is keyed by it. A press that adds,
+// takes out, moves or undoes members of the timeline ends every press first.
 
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { useSubjectOf } from '../kit/subject.ts';
 import { act, pressAct } from '../api/client.ts';
 import type { Outcome, Pressed } from '../api/http.ts';
 import { createSender, type Sender, type Values } from '../api/drag.ts';
-import type { Phase } from '../kit/setting.ts';
-import type { SendMeta } from '../kit/setting.ts';
 import type { Rehearse, ShowActAdd, ShowCueAdd, ShowCueChange, ShowSaveShown, ShowSet, ShowView } from '../api/model.ts';
-import { ending, lockedFor } from '../app/lock.ts';
-import { abandonEverywhere } from '../kit/press.ts';
+import { escapePress } from '../kit/pointer.ts';
 import { failure } from '../app/useLive.ts';
-import { guarded } from '../app/tryEdit.ts';
 import { createObligations } from './obligations.ts';
 
 // ---- what a first change names ----
@@ -95,13 +87,6 @@ export function useShowCapped(): boolean {
     () => said !== null && saidCode === 'too_many',
   );
 }
-/** refusedNow says why nothing could be sent now (the lock). */
-function locked(): boolean {
-  const why = lockedFor();
-  if (why) say(why);
-  return why !== null;
-}
-
 /** useShowLine is the editor's line: the last refusal, or null. */
 export function useShowLine(): string | null {
   return useSyncExternalStore(
@@ -191,28 +176,16 @@ export function useEditsUnsettled(): boolean {
   );
 }
 
-// ---- the presses: each one completed command, named from its subject ----
-//
-// Decision 31 and K2: a command names what it changes from the subject open
-// around the control that sends it, never from a prop read at the press.
-// The editor opens `root` (the show it was opened for), `show` (the show in
-// view), and inside the timeline and the panel `cue` and `act` (kit/subject.ts). Each hook below asks for its subject and
-// its commands use that subject's id. `base` is not a destination: it is the
-// version the screen shows (decision 32's first change), given by the caller.
+// ---- the presses: each one completed command ----
 
-const NOTHING: Promise<Outcome> = Promise.resolve({ kind: 'refused', code: 'locked', text: '' });
-
-/** The presses of the show in view (its subject, `show`); base: the version shown while no copy is shown, else "". */
-export function useShowPresses(base: string) {
-  const subject = useSubjectOf(['show'], 'useShowPresses');
-  const show = subject.id;
+/** The presses of the show in view; base: the version shown while no copy is shown, else "". */
+export function useShowPresses(show: string, base: string) {
   return useMemo(() => {
     const on = base ? { show, base } : { show };
     return {
       /** A look pressed in Looks (Enter or a click): a new cue at the playhead on the chosen row. */
       addCue(args: Omit<ShowCueAdd, 'show' | 'base'>): Promise<Outcome> {
-        if (locked()) return NOTHING;
-        abandonEverywhere(); // a change of the timeline's members ends every press first (decision 31)
+        escapePress(); // a change of the timeline's members ends every press first (decision 31)
         return edit(act('show.cue.add', { ...on, ...args }).outcome).then(heard);
       },
       /**
@@ -221,100 +194,79 @@ export function useShowPresses(base: string) {
        * lost) sends nothing: the timeline takes no drop then.
        */
       dropLook(args: Omit<ShowCueAdd, 'show' | 'base'>): Promise<Outcome> {
-        if (locked()) return NOTHING;
-        abandonEverywhere();
+        escapePress();
         return edit(act('show.cue.add', { ...on, ...args }).outcome).then(heard);
       },
       /** Delete on a cue (the keyboard's, from the focused cue's key). */
       removeCue(cue: string): Promise<Outcome> {
-        if (locked()) return NOTHING;
-        abandonEverywhere();
+        escapePress();
         return edit(act('show.cue.remove', { ...on, cue }).outcome).then(heard);
       },
       /** "+ Act": a new act at the playhead. */
       addAct(args: Omit<ShowActAdd, 'show' | 'base'>): Promise<Outcome> {
-        if (locked()) return NOTHING;
-        abandonEverywhere();
+        escapePress();
         return edit(act('show.act.add', { ...args, ...on }).outcome).then(heard);
       },
       /** One of the show's own settings, in its panel. */
       setShow(change: Omit<ShowSet, 'show' | 'base'>): Promise<Outcome> {
-        if (locked()) return NOTHING;
         return edit(act('show.set', { ...change, ...on }).outcome).then(heard);
       },
-      /** "Throw away the changes": an end of this session's work on the show, held as one; a step of the undo. */
+      /** "Throw away the changes": an end of this session's work on the show; a step of the undo. */
       discard(expect: string): Promise<Outcome> {
-        if (locked()) return NOTHING;
-        abandonEverywhere();
-        return ending(act('show.discard', { show, expect }).outcome).then(heard);
+        escapePress();
+        return edit(act('show.discard', { show, expect }).outcome).then(heard);
       },
       /** A press of the transport: play, pause, step by act, loop, the rehearsal's speed, of the show in view. */
       transport(change: Omit<Rehearse, 'show'>): Promise<Outcome> {
-        if (locked()) return NOTHING;
         return act('rehearse', { show, ...change }).outcome.then(heard);
       },
     };
   }, [show, base]);
 }
 
-/** The presses of one cue of the show in view (its subjects, `show` and `cue`): the panel's fields, its layer, Take it out. */
-export function useCuePresses(base: string) {
-  const subject = useSubjectOf(['show'], 'useCuePresses');
-  const part = useSubjectOf(['cue'], 'useCuePresses');
-  const show = subject.id;
-  const cue = part.id;
+/** The presses of one cue of the show in view: the panel's fields, its layer, Take it out. */
+export function useCuePresses(show: string, cue: string, base: string) {
   return useMemo(() => {
     const on = base ? { show, base } : { show };
     return {
       /** One completed change of the cue: a field of the panel, or a key's step. */
       change(change: Omit<ShowCueChange, 'show' | 'base' | 'cue'>): Promise<Outcome> {
-        if (locked()) return NOTHING;
         return edit(act('show.cue.change', { ...on, cue, ...change }).outcome).then(heard);
       },
       /** A layer up or down: it goes under before, or on top (""). */
       move(before: string): Promise<Outcome> {
-        if (locked()) return NOTHING;
-        abandonEverywhere(); // a reorder of the timeline's members ends every press first (decision 31)
+        escapePress(); // a reorder of the timeline's members ends every press first (decision 31)
         return edit(act('show.cue.move', { ...on, cue, before }).outcome).then(heard);
       },
       /** The panel's "Take it out of the show". */
       remove(): Promise<Outcome> {
-        if (locked()) return NOTHING;
-        abandonEverywhere();
+        escapePress();
         return edit(act('show.cue.remove', { ...on, cue }).outcome).then(heard);
       },
     };
   }, [show, cue, base]);
 }
 
-/** The presses of one act of the show in view (its subjects, `show` and `act`). */
-export function useActPresses(base: string) {
-  const subject = useSubjectOf(['show'], 'useActPresses');
-  const part = useSubjectOf(['act'], 'useActPresses');
-  const show = subject.id;
-  const actKey = part.id;
+/** The presses of one act of the show in view. */
+export function useActPresses(show: string, actKey: string, base: string) {
   return useMemo(() => {
     const on = base ? { show, base } : { show };
     return {
       /** One completed change of the act: its name, its start, its length. */
       change(change: { name?: string; at?: number; for?: number }): Promise<Outcome> {
-        if (locked()) return NOTHING;
         return edit(act('show.act.change', { ...on, act: actKey, ...change }).outcome).then(heard);
       },
       /** "Take the act out". */
       remove(): Promise<Outcome> {
-        if (locked()) return NOTHING;
-        abandonEverywhere();
+        escapePress();
         return edit(act('show.act.remove', { ...on, act: actKey }).outcome).then(heard);
       },
     };
   }, [show, actKey, base]);
 }
 
-/** The presses of the show the editor was opened for (its subject, `root`): Save of its closure, and Put on. */
-export function useRootPresses() {
-  const subject = useSubjectOf(['root'], 'useRootPresses');
-  const show = subject.id;
+/** The presses of the show the editor was opened for (root): Save of its closure, and Put on. */
+export function useRootPresses(show: string) {
   return useMemo(
     () => ({
       /**
@@ -322,7 +274,6 @@ export function useRootPresses() {
        * changes no light. Refused `changed` as a whole: nothing kept, every change still there.
        */
       save(expect: ShowSaveShown[], name?: string): Promise<Outcome> {
-        if (locked()) return NOTHING;
         return act('show.save', name ? { show, expect, name } : { show, expect }).outcome.then(atThePress);
       },
       /** "Put the show on the house": the root, at the saved version shown. The only press here that reaches the house. */
@@ -347,24 +298,17 @@ export function useRootPresses() {
  * that step or refuses (changed, contains, too_many).
  */
 export function undoStep(within: string, step: string): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  abandonEverywhere(); // an undo can put back or take out cues and acts
+  escapePress(); // an undo can put back or take out cues and acts
   return edit(act('show.undo', { within, step }).outcome).then(heard);
 }
 
 /** redoStep is the editor's Redo (FX4, T34): the step the server offers to put back for within, by its id. */
 export function redoStep(within: string, step: string): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  abandonEverywhere();
+  escapePress();
   return edit(act('show.redo', { within, step }).outcome).then(heard);
 }
 
-// ---- the drags: the one sender, a hook per subject ----
-
-/** guard is a drag's sender, asking the lock before each value (studio/tryEdit.ts's guarded). */
-function guard(s: Sender): Sender {
-  return guarded(s, { locked: () => lockedFor(), refused: (_k, why) => say(why), sending: () => void queueMicrotask(editsMoved) });
-}
+// ---- the drags: one sender per control ----
 
 /** heardOf passes an outcome on to the line, as a sender's outcome. */
 const heardOf = (_k: string, _v: Values, out: Outcome) => {
@@ -373,10 +317,29 @@ const heardOf = (_k: string, _v: Values, out: Outcome) => {
   queueMicrotask(editsMoved); // the sender takes the answer in after this: idle then, or sending what waited
 };
 
-/** useOwn keeps one sender for the instance's life (its one subject), and leaves it at layout cleanup. */
-function useOwn(make: () => Sender, edits = true): Sender {
+/** counted is a sender whose sends are seen by the screen's edits in flight. */
+function counted(s: Sender): Sender {
+  return {
+    set(values, phase) {
+      s.set(values, phase);
+      queueMicrotask(editsMoved);
+    },
+    leave: () => s.leave(),
+    idle: () => s.idle(),
+  };
+}
+
+/**
+ * useOwn keeps one sender for the instance's life (key the component by what it sends for), and leaves it at layout
+ * cleanup. The base is read when a value goes, so a first change's draft is not named again.
+ */
+function useOwn(base: string, make: (base: () => { base?: string }) => Sender, edits = true): Sender {
+  const latest = useRef(base);
+  useLayoutEffect(() => {
+    latest.current = base;
+  });
   const ref = useRef<Sender | null>(null);
-  ref.current ??= make();
+  ref.current ??= counted(make(() => (latest.current ? { base: latest.current } : {})));
   const s = ref.current;
   useLayoutEffect(() => {
     if (edits) editSenders.add(s);
@@ -389,80 +352,32 @@ function useOwn(make: () => Sender, edits = true): Sender {
   return s;
 }
 
-/** useCueSender: a cue's times as a drag's end (each drag of it one show.cue.change), for the cue of its subject. */
-export function useCueSender(base: string): Sender {
-  const subject = useSubjectOf(['show'], 'useCueSender');
-  const part = useSubjectOf(['cue'], 'useCueSender');
-  const show = subject.id;
-  const cue = part.id;
-  return useOwn(() =>
-    guard(
-      createSender(
-        (v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, at: v.at as number, for: v.for as number, fade_in: v.fade_in as number, fade_out: v.fade_out as number, place: v.place as string }),
-        { outcome: heardOf },
-      ),
+/** useCueSender: a cue's times as a drag's end (each drag of it one show.cue.change). */
+export function useCueSender(show: string, cue: string, base: string): Sender {
+  return useOwn(base, (b) =>
+    createSender(
+      (v: Values): Pressed => pressAct('show.cue.change', { show, ...b(), cue, at: v.at as number, for: v.for as number, fade_in: v.fade_in as number, fade_out: v.fade_out as number, place: v.place as string }),
+      { outcome: heardOf },
     ),
   );
 }
 
-/**
- * GroupedSender is a sender whose values may carry their adjustment (decision 36; kit/adjustment.ts): a stepped
- * control's visit, its keys and taps, is one group, and the value's command carries it, so the show's undo joins them
- * into one step (FX4 review 1, N1). A value keeps the group it was given when it entered the queue.
- */
-export interface GroupedSender extends Sender {
-  set(values: Values, phase: Phase, meta?: SendMeta): void;
-}
-
-function grouped(make: (groupOf: WeakMap<Values, string>) => Sender): GroupedSender {
-  const groupOf = new WeakMap<Values, string>();
-  const s = make(groupOf);
-  return {
-    set(values, phase, meta) {
-      if (meta) groupOf.set(values, meta.group);
-      s.set(values, phase);
-    },
-    leave: () => s.leave(),
-    idle: () => s.idle(),
-  };
-}
-
-/** The options of a value's command: its adjustment's group, when it has one. */
-const groupOpts = (groupOf: WeakMap<Values, string>, v: Values) => {
-  const group = groupOf.get(v);
-  return group ? { group } : undefined;
-};
-
 /** useCueSettingsSender: a cue's pattern settings from its panel's controls, each gesture's end one show.cue.change. */
-export function useCueSettingsSender(base: string): GroupedSender {
-  const subject = useSubjectOf(['show'], 'useCueSettingsSender');
-  const part = useSubjectOf(['cue'], 'useCueSettingsSender');
-  const show = subject.id;
-  const cue = part.id;
-  return useOwn(() => grouped((g) => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, settings: v }, groupOpts(g, v)), { outcome: heardOf }))));
+export function useCueSettingsSender(show: string, cue: string, base: string): Sender {
+  return useOwn(base, (b) => createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...b(), cue, settings: v }), { outcome: heardOf }));
 }
 
-/** useCueBrightnessSender: a cue's own brightness from its panel's strip (WP20b), each gesture's end one show.cue.change, for the cue of its subject; a visit's keys and taps one group (N1). */
-export function useCueBrightnessSender(base: string): GroupedSender {
-  const subject = useSubjectOf(['show'], 'useCueBrightnessSender');
-  const part = useSubjectOf(['cue'], 'useCueBrightnessSender');
-  const show = subject.id;
-  const cue = part.id;
-  return useOwn(() => grouped((g) => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, brightness: v.brightness as number }, groupOpts(g, v)), { outcome: heardOf }))));
+/** useCueBrightnessSender: a cue's own brightness from its panel's strip, each gesture's end one show.cue.change. */
+export function useCueBrightnessSender(show: string, cue: string, base: string): Sender {
+  return useOwn(base, (b) => createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...b(), cue, brightness: v.brightness as number }), { outcome: heardOf }));
 }
 
-/** useActSender: an act's times as a drag's end, for the act of its subject. */
-export function useActSender(base: string): Sender {
-  const subject = useSubjectOf(['show'], 'useActSender');
-  const part = useSubjectOf(['act'], 'useActSender');
-  const show = subject.id;
-  const actKey = part.id;
-  return useOwn(() => guard(createSender((v: Values): Pressed => pressAct('show.act.change', { show, ...(base ? { base } : {}), act: actKey, at: v.at as number, for: v.for as number }), { outcome: heardOf })));
+/** useActSender: an act's times as a drag's end. */
+export function useActSender(show: string, actKey: string, base: string): Sender {
+  return useOwn(base, (b) => createSender((v: Values): Pressed => pressAct('show.act.change', { show, ...b(), act: actKey, at: v.at as number, for: v.for as number }), { outcome: heardOf }));
 }
 
-/** useScrubSender: the playhead's moments to the rehearsal of the show of its subject, paced, the newest winning, the end once. */
-export function useScrubSender(): Sender {
-  const subject = useSubjectOf(['show'], 'useScrubSender');
-  const show = subject.id;
-  return useOwn(() => guard(createSender((v: Values): Pressed => pressAct('rehearse', { show, at: v.at as number }), { outcome: heardOf })), false);
+/** useScrubSender: the playhead's moments to the rehearsal of the show, paced, the newest winning, the end once. */
+export function useScrubSender(show: string): Sender {
+  return useOwn('', () => createSender((v: Values): Pressed => pressAct('rehearse', { show, at: v.at as number }), { outcome: heardOf }), false);
 }

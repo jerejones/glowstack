@@ -2,8 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The show editor's drags, each an adapter of the one press (decision 29,
-// kit/press.ts): a pure reducer from a pointer's events to what the
+// The show editor's drags, each an adapter of the one press (kit/pointer.ts): a pure reducer from a pointer's events to what the
 // setting it feeds is given. The press keeps the state, delivers the
 // pointer's later events and ends the setting with itself (a blur, a lost
 // link, a system cancel, the control gone). Nothing here listens, keeps a
@@ -29,8 +28,8 @@
 // where it began gives what it began with. Every time is in tenths of a
 // second (STEP), the panel's precision.
 
-import { SLACK } from '../kit/arbiter.ts';
-import type { Adapter, Effect } from '../kit/press.ts';
+import { SLACK } from '../kit/usePointerDrag.ts';
+import type { Adapter, Effect } from '../kit/pointer.ts';
 
 /** The precision of a time dragged or stepped: a tenth of a second. */
 export const STEP = 0.1;

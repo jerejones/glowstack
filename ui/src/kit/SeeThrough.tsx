@@ -17,16 +17,16 @@ import { useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { ChoiceList } from './ChoiceList.tsx';
 import { Slider } from './Slider.tsx';
 import { amount, choose, LEAST, reconcile, rowOf, ROWS, type Reading, type Row } from './seeThrough.ts';
-import type { Gated } from './control.tsx';
-import { derive, type Setting } from './setting.ts';
+import type { Gated } from './reason.tsx';
+import { mapFeed, type Feed } from './useDragValue.ts';
 import styles from './SeeThrough.module.css';
 
 export interface SeeThroughProps extends Gated {
   blend: string;
   opacity: number;
   reading: Reading;
-  /** What it feeds (setting.ts): a choice is one completed change; the slider's press changes it as it moves and ends once. */
-  setting?: Setting<{ blend: string; opacity: number }> | undefined;
+  /** What it feeds: a choice is one committed change; the slider changes it as it moves and commits once. */
+  setting?: Feed<{ blend: string; opacity: number }> | undefined;
   label?: string;
 }
 
@@ -45,7 +45,7 @@ export function SeeThrough({ blend, opacity, reading, setting, label = 'See-thro
   useLayoutEffect(() => {
     rowNow.current = row;
   });
-  const amountOf = useMemo(() => (setting ? derive<{ blend: string; opacity: number }, number>(setting, (v) => amount(rowNow.current as Exclude<Row, 'off'>, v / 100)) : undefined), [setting]);
+  const amountOf = useMemo(() => (setting ? mapFeed<{ blend: string; opacity: number }, number>(setting, (v) => amount(rowNow.current as Exclude<Row, 'off'>, v / 100)) : undefined), [setting]);
   return (
     <div className={styles.list}>
       <ChoiceList
@@ -56,7 +56,7 @@ export function SeeThrough({ blend, opacity, reading, setting, label = 'See-thro
           const to = id as Row;
           const w = choose(row, opacity, to);
           setChosen(to);
-          setting?.complete(w);
+          setting?.commit(w);
         }}
         {...gate}
       />

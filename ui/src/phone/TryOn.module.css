@@ -114,12 +114,6 @@
   padding: var(--space-20) var(--space-16) 0 var(--space-20);
 }
 
-/* While it goes on, the sentence is held: one step quieter, its colors kept. */
-.sentence[data-held] {
-  --t1: var(--step-t1);
-  --t2: var(--step-t2);
-}
-
 .part {
   display: flex;
   flex-wrap: wrap;
@@ -271,11 +265,6 @@
   border: 1px solid var(--bad-line); /* not text: the red line's edge */
   background: linear-gradient(var(--bad-bg), var(--bad-bg)), var(--bg);
   color: var(--t1);
-}
-
-/* The one line that says why the sentence cannot be changed now, at the sentence's inset. */
-.lockWrap > :last-child:not([data-sentence]):not([data-blocks]) {
-  padding: var(--space-8) var(--space-16) 0 var(--space-20);
 }
 
 /* Several sentences (P9b): each the same block, stacked; each numbered, with its menu and an X. */

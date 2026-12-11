@@ -20,10 +20,9 @@
 //   SaveDialog the kit's dialog with one text field and a line saying
 //              where the look will appear. Saving changes no lights.
 
-import { useSubjectOf } from '../kit/subject.ts';
 import { useState } from 'react';
 import { act, press } from '../api/client.ts';
-import { outcomeText } from '../app/edits.ts';
+import { outcomeText } from '../app/saving.ts';
 import type { HouseLook } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { hrefFor, navigate } from '../app/router.ts';
@@ -70,7 +69,7 @@ export function CardStrip({ look, of, quiet = false }: { look: HouseLook; of: Th
   const power = useTopic('power');
   const sprite = useSprite(of);
   const mine = power?.looks?.find((p) => p.id === look.id);
-  const live = useLive(['look'], Math.round(look.brightness * 100), (v, group, id) => press('look.change', { look: id, settings: { brightness: v / 100 } }, { group }), { things: [`look:${look.id}/settings/brightness`] });
+  const live = useLive(look.id, Math.round(look.brightness * 100), (v, group, id) => press('look.change', { look: id, settings: { brightness: v / 100 } }, { group }));
   // Dimmers under 100% that cover it, said beside the look's own number and in its spoken name (FX1b, P35).
   const dimmers = useTopic('dimmers');
   const site = useSite();
@@ -144,8 +143,7 @@ export function CardMenu({ look, of = null, onTakeOff, inCard = false }: { look:
 }
 
 export function SaveDialog({ look, onDone }: { look: HouseLook; onDone: () => void }) {
-  // The look open here: its card's boundary (decision 31's addendum, item 1).
-  const { id } = useSubjectOf(['look'], 'SaveDialog');
+  const id = look.id;
   const [name, setName] = useState(look.name);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

@@ -29,20 +29,18 @@
 // without the stepper or the handles, each color drawn the same width.
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, useLayoutEffect } from 'react';
-import { usePointerDrag } from './usePointerDrag.ts';
-import type { Point } from './arbiter.ts';
-import type { Effect } from './press.ts';
-import type { Setting } from './setting.ts';
+import { usePointerDrag, type Action, type Point } from './usePointerDrag.ts';
+import type { Effect } from './pointer.ts';
+import type { Feed } from './useDragValue.ts';
 import { Button as AriaButton } from 'react-aria-components';
 import { Button, ButtonRow } from './Button.tsx';
 import { Icon } from './Icon.tsx';
 import { AddRow } from './Parts.tsx';
-import { useKeepFocus, useMembers } from './members.ts';
 import { Stepper } from './Settings.tsx';
 import { add, move, moveEdge, moveTo, MOST_BANDS, remove, setWidth, total, WORDS, type Band } from './bands.ts';
 import { colorWords, onScreen, parseLed, type RGB } from './ledColor.ts';
 import { lights as lightsWords, line, meters, feet } from './units.ts';
-import { defined, Guarded, Reasoned, useGated, type Gated } from './control.tsx';
+import { defined, Reasoned, useGate, type Gated } from './reason.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
@@ -79,14 +77,14 @@ interface StripProps extends Gated {
   onChoose?: (i: number) => void;
   /** A tap on the band already chosen. */
   onOpen?: (i: number) => void;
-  /** What it feeds (setting.ts): the bands as a press on a handle or the chosen band moves them; a key's step, a completed change. */
-  setting?: Setting<Band[]> | undefined;
+  /** What it feeds: the bands as a drag on a handle or the chosen band moves them; a key's step, as a whole change. */
+  setting?: Feed<Band[]> | undefined;
   /** The chosen band's place after a move. */
   onMoved?: (at: number) => void;
 }
 
 export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, setting, onMoved, ...gate }: StripProps) {
-  const { isDisabled, reason, report, claim, touched, guard } = useGated(gate);
+  const { isDisabled, inert, reason } = useGate(gate);
   // What a press reads when it acts: the bands and the chosen band as drawn now.
   const now = useRef({ bands, chosen });
   useLayoutEffect(() => {
@@ -117,21 +115,16 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, set
   const c = chosen !== null && !isDisabled ? chosen : null;
 
   // A gesture's start (the bands as they were, where the pointer began, the band it moves) is kept in its
-  // press (press.ts), not here: a new press starts from its own.
+  // press, not here: a new press starts from its own.
   type Start = { bands: Band[]; x: number; i: number; moved?: boolean };
-  const settings = setting ? [setting] : [];
-  // What it reports, in its render (committed.ts): each event of a press runs the one committed then.
-  const moved = report('moved', onMoved);
-  const opened = report('open', onOpen);
-  const chose = report('choose', onChoose);
-  const complete = report('complete', (v: Band[]) => setting?.complete(v));
+  const values = setting ? [setting] : [];
   const drawn = (v: unknown) => {
     const w = v as { tap?: number; moved?: number };
-    if (w.moved !== undefined) moved(w.moved);
+    if (w.moved !== undefined) onMoved?.(w.moved);
     if (w.tap !== undefined) {
       const i = w.tap;
-      if (i === now.current.chosen) opened(i);
-      else chose(i);
+      if (i === now.current.chosen) onOpen?.(i);
+      else onChoose?.(i);
     }
   };
 
@@ -139,9 +132,8 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, set
   // a sideways drag of the chosen band moves it past its neighbors. A
   // finger that starts up or down scrolls (usePointerDrag).
   const strip = usePointerDrag<Start>({
-    claim,
-    touched,
-    settings,
+    inert,
+    values,
     view: drawn,
     act: (a, p, from, d) => {
       if (a === 'tap') return { effects: [{ do: 'view', view: { tap: bandAt(p.x) } }] };
@@ -183,11 +175,10 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, set
 
   // A handle moves the edge on its side of the chosen band, by whole lights.
   const handle = (side: 'left' | 'right') => ({
-    claim,
-    touched,
-    settings,
+    inert,
+    values,
     view: drawn,
-    act: (a: 'start' | 'move' | 'end' | 'tap', p: Point, from: Point, d: Start | undefined): { effects: Effect[]; data?: Start | undefined } => {
+    act: (a: Action, p: Point, from: Point, d: Start | undefined): { effects: Effect[]; data?: Start | undefined } => {
       if (a === 'start') {
         const c = now.current.chosen;
         return { effects: [], data: c === null ? undefined : { bands: [...now.current.bands], x: from.x, i: c } };
@@ -206,8 +197,7 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, set
     const delta = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? step : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -step : 0;
     if (!delta) return;
     e.preventDefault();
-    const next = moveEdge(bands, chosen, side, delta);
-    complete(next);
+    setting?.commit(moveEdge(bands, chosen, side, delta));
   };
 
   // The handles stay in the page while the strip is disabled (last known), unseen and out of reach,
@@ -215,11 +205,10 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, set
   const h = chosen !== null && chosen < n ? chosen : null;
   const cb = h !== null ? bands[h] : undefined;
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
+    <Reasoned reason={reason} disabled={isDisabled} block>
       {(describedBy) => (
         <div ref={box} className={cx(styles.strip, isDisabled && styles.off)} data-drag>
           <div
-            ref={strip.ref}
             className={styles.bands}
             aria-hidden="true"
             onPointerDown={strip.onPointerDown}
@@ -243,7 +232,6 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, set
               return (
                 <span
                   key={side}
-                  ref={d.ref}
                   role="slider"
                   tabIndex={isDisabled ? -1 : 0}
                   className={cx(styles.handle, styles[reach], isDisabled && styles.away)}
@@ -256,7 +244,7 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, set
                   aria-valuenow={cb.width}
                   aria-valuetext={`${lightsWords(cb.width)}; ${bandName(neighbor.color)} beside it, ${lightsWords(neighbor.width)}`}
                   aria-orientation="horizontal"
-                  onKeyDown={key(side)}
+                  onKeyDown={isDisabled ? undefined : key(side)}
                   onPointerDown={d.onPointerDown}
                   {...defined({ 'aria-describedby': describedBy })}
                 >
@@ -284,19 +272,11 @@ interface RowsProps extends Gated {
 
 /** The list in words, left to right: one row per band, one open. */
 export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChange, onRecolor, recolorOpens, ...gate }: RowsProps) {
-  const { reason, report, guard } = useGated(gate);
-  // What it reports, in its render (committed.ts): each event of a press runs the one committed then.
-  const change = report('change', onChange);
-  const recolor = report('recolor', onRecolor);
+  const { why } = useGate(gate);
+  const change = (b: Band[], at: number | null) => onChange?.(b, at);
   const n = bands.length;
   const noun = widths ? 'band' : 'color';
   const rows = useRef<(HTMLDivElement | null)[]>([]);
-  // Its rows by the list's shape (decision 31, members.ts): a change of membership remounts them all, ending what
-  // a row held; Remove, the moves and Add end every press before they send.
-  const members = useMembers(n);
-  const list = useRef<HTMLDivElement | null>(null);
-  // The keyboard after a remount: the open row's heading, as before when the row stayed (Remove's), else Add.
-  useKeepFocus(list, members.shape, () => (open !== null ? rows.current[open]?.querySelector('button') : null) ?? [...(list.current?.querySelectorAll('button') ?? [])].at(-1));
   // A band chosen on the strip opens its row and scrolls to it. Not when
   // the rows are first drawn: a screen never scrolls by itself as it
   // loads, under a finger or a reader (review 1's walks found the page
@@ -310,8 +290,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
     rows.current[open]?.scrollIntoView?.({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
   }, [open]);
   return (
-    <Guarded guard={guard}>
-    <div className={styles.rows} ref={list}>
+    <div className={styles.rows}>
       <h3 className={cx(text.cap, styles.count)} tabIndex={-1} data-list-heading>
         {n} {n === 1 ? noun : `${noun}s`}, left to right
       </h3>
@@ -320,7 +299,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
         const name = bandName(b.color);
         const sub = isOpen ? `${widths ? 'Band' : 'Color'} ${i + 1} of ${n}` : widths ? line(b.width / perMeter, perMeter, 'lights') : undefined;
         return (
-          <div key={members.key(n, i)} ref={(el) => void (rows.current[i] = el)} className={cx(styles.row, isOpen && styles.open)}>
+          <div key={i} ref={(el) => void (rows.current[i] = el)} className={cx(styles.row, isOpen && styles.open)}>
             <AriaButton className={cx(styles.head)} data-stays-live aria-expanded={isOpen} onPress={() => onOpen?.(isOpen ? null : i)}>
               <ColorDot color={b.color} />
               <span className={styles.words}>
@@ -333,22 +312,22 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
               <div className={styles.body}>
                 {widths && (
                   <>
-                    <Stepper label={`Width of band ${i + 1}`} value={b.width} words={lightsWords} minReason={WORDS.oneLeast} onChange={(v) => change(setWidth(bands, i, v), i)} disabled={reason} />
+                    <Stepper label={`Width of band ${i + 1}`} value={b.width} words={lightsWords} minReason={WORDS.oneLeast} onChange={(v) => change(setWidth(bands, i, v), i)} disabled={why} />
                     <p className={cx(text.b, styles.also)}>
                       {meters(b.width / perMeter)} · {feet(b.width / perMeter)}
                     </p>
                   </>
                 )}
                 <ButtonRow>
-                  <Button size="md" tone="gray" opens={recolorOpens} onPress={() => recolor(i)} disabled={reason}>
+                  <Button size="md" tone="gray" opens={recolorOpens} onPress={() => onRecolor?.(i)} disabled={why}>
                     <span className={styles.withDot}>
                       <ColorDot color={b.color} size={20} />
                       Change color
                     </span>
                   </Button>
-                  <Button size="md" tone="quiet" disabled={n <= 1 ? WORDS.needsOne : reason} onPress={() => {
+                  <Button size="md" tone="quiet" disabled={n <= 1 ? WORDS.needsOne : why} onPress={() => {
                     const r = remove(bands, i);
-                    members.membership(change)(r.bands, r.open);
+                    change(r.bands, r.open);
                   }}>
                     Remove
                   </Button>
@@ -356,14 +335,14 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
                 <ButtonRow>
                   <Button size="md" icon="left" label={`Move ${name} left`} onPress={() => {
                     const r = move(bands, i, -1);
-                    members.membership(change)(r.bands, r.at);
-                  }} disabled={reason}>
+                    change(r.bands, r.at);
+                  }} disabled={why}>
                     Move left
                   </Button>
                   <Button size="md" trail="right" label={`Move ${name} right`} onPress={() => {
                     const r = move(bands, i, 1);
-                    members.membership(change)(r.bands, r.at);
-                  }} disabled={reason}>
+                    change(r.bands, r.at);
+                  }} disabled={why}>
                     Move right
                   </Button>
                 </ButtonRow>
@@ -373,16 +352,15 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
         );
       })}
       <AddRow
-        disabled={n >= MOST_BANDS ? (widths ? WORDS.most : `${MOST_BANDS} colors is the most`) : reason}
+        disabled={n >= MOST_BANDS ? (widths ? WORDS.most : `${MOST_BANDS} colors is the most`) : why}
         onPress={() => {
           const r = add(bands, open);
-          members.membership(change)(r.bands, r.at);
+          change(r.bands, r.at);
         }}
       >
         {widths ? 'Add a band' : 'Add a color'}
       </AddRow>
     </div>
-    </Guarded>
   );
 }
 
@@ -390,8 +368,8 @@ export interface BandsProps extends Gated {
   bands: readonly Band[];
   widths?: boolean;
   perMeter: number;
-  /** What it feeds (setting.ts): a press's moves on the strip, and every change in the rows, completed. */
-  setting?: Setting<Band[]> | undefined;
+  /** What it feeds: a drag's moves on the strip, and every change in the rows, as a whole change. */
+  setting?: Feed<Band[]> | undefined;
   /** Change color: the screen opens Color for band i. */
   onRecolor?: (i: number) => void;
   /** Change color opens a dialog (on /kit), not a screen. */
@@ -439,7 +417,7 @@ export function Bands({ bands, widths = true, perMeter, setting, onRecolor, reco
         recolorOpens={recolorOpens}
         onChange={(b, at) => {
           setOpen(at);
-          setting?.complete(b);
+          setting?.commit(b);
         }}
         {...gate}
       />

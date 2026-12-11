@@ -22,26 +22,22 @@
 // on" (Frame.tsx's Gone), and the id in the address is checked against
 // the house the same way.
 
-import { useValueThings } from '../kit/members.ts';
 import { useState } from 'react';
 import { act } from '../api/client.ts';
 import { useMine } from '../api/client.ts';
 import type { HouseLook, Setting } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { ending, lockedFor } from '../app/lock.ts';
 import { closeTo, navigate } from '../app/router.ts';
 import { pathTo } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
-import { useSetting } from '../kit/useSetting.ts';
-import { useSubjectOf } from '../kit/subject.ts';
+import { useDragValue } from '../kit/useDragValue.ts';
 import { useSprite } from '../app/Thumb.tsx';
 import { restColors } from '../api/thumbs.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { Button, ButtonRow } from '../kit/Button.tsx';
 import { chosenSwatch, SWATCHES, wordsFor } from '../kit/ColorEditor.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { Guarded, useGated } from '../kit/control.tsx';
 import { Button as AriaButton } from 'react-aria-components';
 import { parseLed } from '../kit/ledColor.ts';
 import { ListRow } from '../kit/ListRow.tsx';
@@ -52,7 +48,7 @@ import { errorFor, SettingRow } from '../kit/SettingsColumn.tsx';
 import { read, rowFor, sections, type Row } from '../kit/settings.ts';
 import { rowOf, rowWords } from '../kit/seeThrough.ts';
 import type { Outcome } from '../api/http.ts';
-import { outcomeText } from '../app/edits.ts';
+import { outcomeText } from '../app/saving.ts';
 import { useNow } from '../app/useNow.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { WORDS } from '../app/tryWords.ts';
@@ -99,9 +95,9 @@ const SAY = {
 
 const outcomeWords = (out: Outcome): string | null => outcomeText(out, SAY.unconfirmed, SAY.unconfirmed);
 
-/** Adjust is the look open here (its subject, decision 31: PhoneShell opens it, the same key under Stays on's sheet). */
-export function Adjust() {
-  const d = useLookScreen();
+/** Adjust is one look (PhoneShell keys it by the look's id, the same key under Stays on's sheet). */
+export function Adjust({ id }: { id: string }) {
+  const d = useLookScreen(id);
   if (d.look === null) return <Gone />;
   if (d.look === undefined) return <Shape kind="task" />;
   return <AdjustLook d={d} look={d.look} />;
@@ -145,25 +141,21 @@ function AdjustLook({ d, look }: { d: LookScreen; look: HouseLook }) {
 /**
  * The place under the look's name: it opens the list of places, where a
  * choice moves the look. Opening it changes no light, so it stays usable
- * with the link down; it reports through the kit's guard all the same.
+ * with the link down.
  */
 function PlaceButton({ look }: { look: HouseLook }) {
-  const g = useGated({});
   return (
-    <Guarded guard={g.guard}>
-      <AriaButton className={cx(text.m, styles.place)} aria-label={SAY.changePlace(look.name, look.place.name)} onPress={g.report('place', () => navigate(pathTo('look-place', { look: look.id })))}>
+      <AriaButton className={cx(text.m, styles.place)} aria-label={SAY.changePlace(look.name, look.place.name)} onPress={() => navigate(pathTo('look-place', { look: look.id }))}>
         {SAY.on(look.place.name)}
         {/* A shape and a chevron of its own: where the look is reads as the control that changes it (FX1b, P5). */}
         <Icon name="right" size={14} className={styles.placeChevron} />
       </AriaButton>
-    </Guarded>
   );
 }
 
 /** The menu: Eyes up, and trying the changes on this screen first. */
 function AdjustMenu({ look }: { look: HouseLook }) {
-  // Its commands name the look open here (decision 31's addendum, item 1).
-  const { id } = useSubjectOf(['look'], 'AdjustMenu');
+  const id = look.id;
   const mine = useMine();
   const [error, setError] = useState<string | null>(null);
   const tryOpen = Boolean(mine?.tryon?.looks?.length);
@@ -182,14 +174,7 @@ function AdjustMenu({ look }: { look: HouseLook }) {
             setError(null);
             // The look as it is now becomes this screen's try-on, an edit of the look on the house:
             // what changes there stays on this phone until Put on (WP1's tryon.start with edit).
-            // A replacing start: this screen's try-on changes wait for its answer (app/lock.ts, ending); while an end
-            // is unanswered it waits itself.
-            const why = lockedFor();
-            if (why) {
-              setError(why);
-              return;
-            }
-            void ending(act('tryon.start', { edit: id }).outcome).then((out) => {
+            void act('tryon.start', { edit: id }).outcome.then((out) => {
               if (out.kind === 'done') navigate(pathTo('try'));
               else setError(outcomeWords(out));
             });
@@ -204,7 +189,7 @@ function AdjustMenu({ look }: { look: HouseLook }) {
 /**
  * Brightness, the largest control, and the power limit's line under it
  * when the supply holds the look back. It shows the server's value except
- * during its own gesture (useSetting, WP5.11), and sends as every
+ * during its own gesture (useDragValue, WP5.11), and sends as every
  * setting here does (useLookEdit: paced, the end at once, in the visit's
  * step).
  */
@@ -214,10 +199,8 @@ function Brightness({ d, look }: { d: LookScreen; look: HouseLook }) {
   const sprite = useSprite(thumbFor(look, library?.looks));
   const mine = power?.looks?.find((p) => p.id === look.id);
   const now = Number(d.values.brightness ?? look.brightness);
-  // Its setting (kit/useSetting.ts), fed by the press the strip claims (kit/press.ts), sends its steps and its end, and retires what
-  // waits when it is abandoned by any route (a lost link, a blur, leaving), as every setting's row does.
-  const brightnessThings = useValueThings('brightness');
-  const h = useSetting(Math.round((Number.isFinite(now) ? now : look.brightness) * 100), { send: (n: number, end) => d.set({ brightness: n / 100 }, end), things: brightnessThings });
+  // Its drag value (kit/useDragValue.ts) sends its steps and its end, as every setting's row does.
+  const h = useDragValue(Math.round((Number.isFinite(now) ? now : look.brightness) * 100), (n: number, end) => d.set({ brightness: n / 100 }, end));
   const error = d.errors.brightness;
   return (
     <section className={styles.section} aria-label={WORDS.brightnessOf(look.name)}>
@@ -379,7 +362,7 @@ function Rows({ d, look }: { d: LookScreen; look: HouseLook }) {
 
 /** Save as a look (changes no lights), and Take off. Taking it off is part of the visit's one undo step. */
 function Footer({ look }: { look: HouseLook }) {
-  const { id } = useSubjectOf(['look'], 'Footer');
+  const id = look.id;
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -416,9 +399,7 @@ const clock = (ms: number) => clockFormat.format(ms).toLowerCase();
  * choice goes to the house at once, as part of the visit's step, and the
  * sheet closes when the house has it; otherwise it says why and stays.
  */
-export function StaysOnRows() {
-  // The look open here: the sheet's own boundary (PhoneShell), the same look as Adjust's under it.
-  const { id } = useSubjectOf(['look'], 'StaysOnRows');
+export function StaysOnRows({ id }: { id: string }) {
   const house = useTopic('house');
   const look = house?.looks?.find((l) => l.id === id);
   const now = useNow();

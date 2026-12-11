@@ -22,8 +22,7 @@ import { navigate } from '../../app/router.ts';
 import { useSite } from '../../app/useSite.ts';
 import type { Match } from '../../app/routes.ts';
 import { Button } from '../../kit/Button.tsx';
-import { Subject } from '../../kit/subject.ts';
-import { fromOf, pointKey, targetOf } from './acts.ts';
+import { fromOf, Point, pointKey, targetOf } from './acts.ts';
 import { askedOf, counts, header, idleLine, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
 import { screenKey, StartButton, useHeadingOnChange } from './Calibrate.tsx';
 import { Answers, DoneLine, GapControls, Locator, PassOpen, Photo, PointControls, Problems, Progress, useOutcome } from './Parts.tsx';
@@ -120,9 +119,9 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
           )}
           {aim.pass && <PassOpen line={aim.pass} shell="desktop" />}
           {aim.target ? (
-            <Subject kind="cal" id={pointKey(aim.target, aim.from)}>
+            <Point id={pointKey(aim.target, aim.from)}>
               <StartButton label={aim.label} cannot={aim.cannot} practice={practice} shell="desktop" from={aim.from} rev={s.rev} />
-            </Subject>
+            </Point>
           ) : (
             <p className={cx(text.h, styles.finished)} data-finished>
               {leftLine(s)}
@@ -137,7 +136,7 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
   const back = fromOf(s.origin);
   return (
     <aside ref={room} className={desk.panel} aria-label="Calibrate" data-panel={screen}>
-      <Subject kind="cal" id={pointKey(s.target, back)}>
+      <Point id={pointKey(s.target, back)}>
         <div className={desk.panelBody}>
           <p className={cx(text.cap, desk.kicker)}>{screen === 'photo' ? 'Wall photo' : h.sub.includes('again') ? 'Measuring again' : 'Measuring'}</p>
           <h2 className={cx(text.d2, desk.panelTitle)} tabIndex={-1} data-panel-title>{screen === 'photo' ? 'Blocks of 100 lights' : `${h.title}${h.sub ? ` · ${h.sub.replace(/ · .*/, '').toLowerCase()}` : ''}`}</h2>
@@ -165,7 +164,7 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
             <PointControls s={s} practice={practice} shell="desktop" onLight={onLight} problems={<Problems s={s} shell="desktop" onCantSee={() => navigate('workshop/calibrate/problem')} />} />
           ) : null}
         </div>
-      </Subject>
+      </Point>
       <PanelFoot s={s} />
     </aside>
   );

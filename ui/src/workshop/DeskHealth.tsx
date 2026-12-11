@@ -20,7 +20,6 @@
 // At a desk text in sentence case is 13 px or more; only column names and
 // labels in capitals are 12 px (W4, the review's R6).
 
-import { Subject } from '../kit/subject.ts';
 import { useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useLink } from '../api/connection.ts';
@@ -90,9 +89,7 @@ function ControllerRow({ c, open, onToggle, health, now }: { c: ControllerHealth
           <div id={id} className={styles.rowBody}>
             <Lines lines={controllerLines(c, site, now)} stripLinks={(i) => wiringFor({ strip: site?.strips?.[c.strips[i] ?? -1]?.id ?? '' })} moreTo={wiringFor({ controller: c.id })} />
             {(c.can_mark || c.expected) && (
-            <Subject key={c.id} kind="controller" id={c.id}>
-              <MarkSwitch controller={c} />
-            </Subject>
+            <MarkSwitch key={c.id} controller={c} />
           )}
             <Link to={wiringFor({ controller: c.id })} className={cx(text.m, styles.seeIt)}>
               <Icon name="view" size={18} />

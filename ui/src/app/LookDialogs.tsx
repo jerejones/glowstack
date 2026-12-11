@@ -15,9 +15,8 @@ import { act } from '../api/client.ts';
 import type { Outcome } from '../api/http.ts';
 import type { LibraryLook } from '../api/model.ts';
 import { ConfirmDialog } from '../kit/Overlays.tsx';
-import { useSubjectOf } from '../kit/subject.ts';
 import { TextField } from '../kit/TextField.tsx';
-import { outcomeText } from './edits.ts';
+import { outcomeText } from './saving.ts';
 import { deleteLine, restoreLine } from './manage.ts';
 import styles from './LookDialogs.module.css';
 import text from '../styles/type.module.css';
@@ -43,7 +42,7 @@ export function said(out: Outcome): string | null {
 
 /** RenameDialog is the kit's dialog with one text field: the new name, sent once; it closes when the library has it. */
 export function RenameDialog({ look, onDone }: { look: LibraryLook; onDone: () => void }) {
-  const { id } = useSubjectOf(['library'], 'RenameDialog');
+  const id = look.id;
   const [name, setName] = useState(look.name);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -76,7 +75,7 @@ export function RenameDialog({ look, onDone }: { look: LibraryLook; onDone: () =
 
 /** AskDialog asks before Delete and Restore original, and says what each leaves on the house. */
 export function AskDialog({ kind, look, on, desk, onDone }: { kind: 'delete' | 'restore'; look: LibraryLook; on: readonly string[]; desk: boolean; onDone: () => void }) {
-  const { id } = useSubjectOf(['library'], 'AskDialog');
+  const id = look.id;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const go = () => {

@@ -9,7 +9,7 @@
 // newer choice alone (WP9 review 1, S3). Pure, so node --test runs it.
 
 import type { Outcome } from '../api/http.ts';
-import { refusedText } from '../app/edits.ts';
+import { refusedText } from '../app/saving.ts';
 
 export interface TookOffNow {
   /** The look the address names now (the chosen row), or null. */

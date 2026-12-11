@@ -21,7 +21,6 @@
 // server sends it: a change made on another screen appears here at once,
 // and one made here appears on the others.
 
-import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { act } from '../api/client.ts';
 import { lookRef } from '../app/lookRef.ts';
@@ -167,9 +166,8 @@ export function ManageLooks() {
       ) : (
         <ul className={styles.list} aria-label={SAY.title}>
           {list.map((l) => (
-            // Each row's look is its subject (decision 31's addendum, item 1): its star and its Duplicate name it.
-            <Subject key={l.id} kind="library" id={l.id}>
             <Row
+              key={l.id}
               look={l}
               current={l.id === stop}
               onKey={onKey}
@@ -189,20 +187,13 @@ export function ManageLooks() {
               onEdit={() => navigate(pathTo('try', {}, { ...lookRef(l), ...(tryingOn ? { swap: '1' } : {}) }))}
               onDialog={(kind) => setDialog({ kind, look: l })}
             />
-            </Subject>
           ))}
         </ul>
       )}
-      {/* A dialog's look is the one it was opened on, its subject: another is another dialog. */}
-      {dialog?.kind === 'rename' && (
-        <Subject kind="library" id={dialog.look.id}>
-          <RenameDialog look={dialog.look} onDone={() => setDialog(null)} />
-        </Subject>
-      )}
+      {/* A dialog's look is the one it was opened on: another is another dialog. */}
+      {dialog?.kind === 'rename' && <RenameDialog key={dialog.look.id} look={dialog.look} onDone={() => setDialog(null)} />}
       {(dialog?.kind === 'delete' || dialog?.kind === 'restore') && (
-        <Subject kind="library" id={dialog.look.id}>
-          <AskDialog kind={dialog.kind} look={dialog.look} on={wherePlaces(dialog.look.id, house?.looks)} desk={false} onDone={() => setDialog(null)} />
-        </Subject>
+        <AskDialog key={dialog.look.id} kind={dialog.kind} look={dialog.look} on={wherePlaces(dialog.look.id, house?.looks)} desk={false} onDone={() => setDialog(null)} />
       )}
     </div>
   );
@@ -226,7 +217,7 @@ interface RowProps {
 }
 
 function Row({ look, current, onKey, on, open, state, onToggle, run, onCopied, onEdit, onDialog }: RowProps) {
-  const { id } = useSubjectOf(['library'], 'Row');
+  const id = look.id;
   const onFavorite = () => run(id, 'favorite', act('looks.favorite', { look: id, favorite: !look.favorite }).outcome);
   const onDuplicate = () =>
     run(id, 'duplicate', act('looks.duplicate', { look: id }).outcome, (out) => {

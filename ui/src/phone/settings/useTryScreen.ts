@@ -6,25 +6,17 @@
 // look that is on (useLookScreen.ts), for one sentence of this screen's
 // try-on. Its values are the try-on's (mine), and a change goes to the
 // try-on alone, with tryon.change: nothing reaches the house until Put on.
-// It sends through the one sender (api/sender.ts, decision 27: paced, one in
-// flight per setting, the newest waiting, ends, abandoned gestures and
-// leaving), as a look that is on does (useLookEdit.ts); each change is
-// tracked with the sentence's others
-// (edits.ts), so Put on waits while one is unanswered and names the
-// version that holds it (decision 19), and none is sent while Put on is.
+// It sends through the paced sender (api/drag.ts), as a look that is on does
+// (useLookEdit.ts); an answer that did not take shows under its setting.
 
 import { useLayoutEffect, useMemo, useState } from 'react';
 import type { Outcome } from '../../api/http.ts';
 import { pressAct } from '../../api/client.ts';
 import { createSender, type Values } from '../../api/drag.ts';
-import { useSubjectOf } from '../../kit/subject.ts';
 import type { Pattern, Setting, Site } from '../../api/model.ts';
-import type { Phase } from '../../kit/setting.ts';
+import type { Phase } from '../../kit/useDragValue.ts';
 import type { Reading } from '../../kit/seeThrough.ts';
-import { lockedFor, useLock } from '../../app/lock.ts';
-import { forget, useShownTryOn } from '../../app/putting.ts';
-import { outcomeText, refuse, track } from '../../app/edits.ts';
-import { guarded } from '../../app/tryEdit.ts';
+import { outcomeText, useShownTryOn } from '../../app/saving.ts';
 import { WORDS } from '../../app/tryWords.ts';
 import { useSiteDoc } from './useLookScreen.ts';
 
@@ -53,19 +45,10 @@ export interface TryScreen {
   perMeter: number | null;
   underneath: string | null;
   reading: (prefix: string) => Reading;
-  /** Why the try-on cannot be changed now (app/lock.ts: a Put on, a clear or a replacing start unanswered): its controls are inert. */
-  lock: string | null;
 }
 
-/** settingsPart is the part of the try-on a sentence's settings are tracked as (edits.ts). */
-export const settingsPart = (item: string) => `settings:${item}`;
-
-/**
- * useTryScreen reads the sentence open here (decision 31: its subject, kind item, opened by TryItem below once
- * "named or first" is resolved): it takes no item, so what the screen shows and what its changes name are one.
- */
-export function useTryScreen(): TryScreen {
-  const { id: item } = useSubjectOf(['item'], 'useTryScreen');
+/** useTryScreen reads one sentence of the try-on (TryItem resolves "named or first" and keys the screen by it). */
+export function useTryScreen(item: string): TryScreen {
   const shown = useShownTryOn();
   const all = shown?.looks ?? [];
   const tried = shown === undefined ? undefined : (all.find((l) => l.item === item) ?? null);
@@ -79,37 +62,17 @@ export function useTryScreen(): TryScreen {
       return msg ? { ...rest, [key]: msg } : rest;
     });
 
-  // Made once: another item is another instance (kit/subject.ts).
+  // Made once: another item is another instance (TryItem keys it).
   const [sender] = useState(() =>
-    createSender(
-      (vals) => {
-        // To this screen's try-on alone; its answer is tracked with the sentence's others, so Put on and Save wait.
-        const p = pressAct('tryon.change', { item, settings: vals });
-        return { id: p.id, fire: () => { const s = p.fire(); return { id: s.id, outcome: track(settingsPart(item), s.outcome) }; } };
-      },
-      { outcome: (key, _vals, out) => done(key, out) },
-    ),
+    createSender((vals) => pressAct('tryon.change', { item, settings: vals }), { outcome: (key, _vals, out) => done(key, out) }),
   );
   // Leaving (the screen, or its item): what is not sent is retired, its leases revoked; at commit (decision 29).
   useLayoutEffect(() => () => sender.leave(), [sender]);
 
-  const [guardedSender] = useState(() =>
-    guarded(sender, {
-      locked: () => {
-        const why = lockedFor();
-        return why ? WORDS.notChanged(why) : null;
-      },
-      refused: (key, why) => {
-        refuse(settingsPart(item), why);
-        setErrors((e) => ({ ...e, [key]: why }));
-      },
-      sending: () => forget(),
-    }),
-  );
 
   const set = (values: Values, phase: Phase) => {
-    if (!tried && phase !== 'cancel' && phase !== 'claim') return;
-    guardedSender.set(values, phase);
+    if (!tried && phase !== 'cancel') return;
+    sender.set(values, phase);
   };
 
   const look: TriedLook | null | undefined = tried === undefined ? undefined : tried && !tried.gone ? { name: tried.name, pattern: tried.pattern, main: null, spans: tried.place.spans ?? [] } : null;
@@ -118,6 +81,5 @@ export function useTryScreen(): TryScreen {
   const perMeter = tried?.pitch ? 1 / tried.pitch : null;
   const gaps = tried?.see_through?.gaps ?? null;
   const reading = (prefix: string): Reading => ({ leavesGaps: prefix === '' ? gaps : null, replaceBelowFull: 'over' });
-  const lock = useLock();
-  return { item, look, values: tried?.values ?? tried?.settings ?? {}, errors, set, site, siteFailed, retry, pattern, schema, perMeter, underneath: null, reading, lock };
+  return { item, look, values: tried?.values ?? tried?.settings ?? {}, errors, set, site, siteFailed, retry, pattern, schema, perMeter, underneath: null, reading };
 }

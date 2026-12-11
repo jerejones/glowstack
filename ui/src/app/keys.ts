@@ -95,10 +95,8 @@ export type Action =
 export interface Context {
   /** A try-on or an edit is waiting (the cool frame is up). */
   waiting: boolean;
-  /** Put on could be pressed if no change were unanswered: the lights live, no lock, not putting or checking. */
+  /** Put on can be pressed: the lights live, no lock, not putting or checking. */
   canPutOn: boolean;
-  /** A change to what is waiting is unanswered: Put on waits for it, and so do its keys. */
-  pending: boolean;
   /** The settings panel has one setting open (a palette, a color). */
   sub: boolean;
   /** A row of the stack is chosen (its settings in the panel). */
@@ -114,10 +112,10 @@ export interface Context {
 /**
  * putOnReady is the one rule for Put on: its key (keyFor), its button
  * (enabled) and its Enter cap (enterHint) all ask it. Something is waiting,
- * Put on can be pressed, and no change to it is unanswered.
+ * and Put on can be pressed.
  */
-export function putOnReady(c: Pick<Context, 'waiting' | 'canPutOn' | 'pending'>): boolean {
-  return c.waiting && c.canPutOn && !c.pending;
+export function putOnReady(c: Pick<Context, 'waiting' | 'canPutOn'>): boolean {
+  return c.waiting && c.canPutOn;
 }
 
 /** A cell: an action, or the rule that picks one from what the screen holds. */
@@ -146,7 +144,7 @@ export const TABLE: Record<Where, Record<Key, Cell>> = {
   // Rule 2: a button's Enter and Space press it, a look in Looks included (Space tries it on, as Enter does).
   // Delete takes nothing off here (rule 5: only from a look's own row).
   button: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
-  // A slider's arrows step it, and Shift and an arrow a brightness strip a tenth (its own, kit/range.ts's shiftStep: the
+  // A slider's arrows step it, and Shift and an arrow a brightness strip a tenth (its own, kit/units.ts's shiftStep: the
   // chosen row's strip at a desk, D3a); Enter has no other job there, so it is Put on's (after a drag the keyboard is there).
   value: { Enter: putOnKey, CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
   // The house (D5): arrows walk the strips; Enter on the strip the keyboard is on is a plain click on it (FX7: the strip

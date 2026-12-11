@@ -14,10 +14,8 @@
 // the handles appear or go.
 //
 // The picture and the handles: the overlay takes no pointer itself, only
-// its grips do. A pointer-down on a grip is the grip's press, claimed at
-// the grip's own onPointerDown (kit/press.ts, decision 29): the owner then
-// delivers that pointer's later events to the drag's adapter (the kit's
-// usePointerDrag, a pure reducer), and the press never reaches the canvas,
+// its grips do. A pointer-down on a grip is the grip's press, captured at
+// the grip's own onPointerDown (kit/usePointerDrag.ts), and the press never reaches the canvas,
 // which is under the overlay, not around it. A pointer-down beside a grip
 // lands on the canvas, whose orbit (a view that sends nothing) turns the
 // picture. So one pointer either turns a handle or turns the picture,
@@ -40,10 +38,9 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { createPortal } from 'react-dom';
 import type { Values } from '../api/drag.ts';
 import type { StageAPI } from './HouseStage.tsx';
-import { defined, Guarded, useGated } from '../kit/control.tsx';
-import type { Point as ClientPoint } from '../kit/arbiter.ts';
-import { usePointerDrag } from '../kit/usePointerDrag.ts';
-import { SettingValue, type HeldSetting, type Phase } from '../kit/useSetting.ts';
+import { defined, useGate } from '../kit/reason.tsx';
+import { usePointerDrag, type Point as ClientPoint } from '../kit/usePointerDrag.ts';
+import { Dragged, type DragValue, type Phase } from '../kit/useDragValue.ts';
 import {
   addStrip, aroundArc, arrowAt, switchAt, type SwitchPlace, boundsOf, directionWords, HANDLE_WORDS as WORDS, routeLabels, routeLine, waveFronts, modelOf, nearestNode, NUDGE, NUDGE_BIG, nudge, pinTo, stepNode, stripEnds,
   AT_PLACE, nearestLight, TURN_BIG, TURN_STEP, headingDef, turnAcross, turnBy, verticalDef, withCenter, withOrigin, type Def, type Spans, type Lens, type Lights, type Model, type NodeAt, type Point, type Vec,
@@ -53,7 +50,6 @@ import styles from './Handles.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
-import { useValueThings } from '../kit/members.ts';
 import { Icon } from '../kit/Icon.tsx';
 
 export interface HandlesProps {
@@ -98,8 +94,7 @@ export function Handles({ el, ...props }: HandlesProps): ReactNode {
 
 function Layer({ el, stage, def, nodes, set, disabled, speed, labels = true, covers = null, placeOf = null, onLabelClick }: HandlesProps) {
   useMoves(stage);
-  // A try-on's travel: this screen's own (none); a look's on the house, by its name (review 2, B1).
-  const mappingThings = useValueThings('mapping');
+  const { inert } = useGate({ changesLights: true, disabled });
   // The picture's size, read with the projection (each move the renderer reports, its resize among them): a mark is
   // drawn only where it fits inside the picture whole, never cut by its edge. It goes with the lens, this render's
   // own (decision 34: a render writes nothing outside itself).
@@ -108,14 +103,14 @@ function Layer({ el, stage, def, nodes, set, disabled, speed, labels = true, cov
   const lights: Lights = { count: g.count, positions: g.positions, strip: g.strip };
   const lens: Sized = { project: (p) => stage.project(p), unproject: (x, y, onto) => stage.unproject(x, y, onto), w: el.clientWidth, h: el.clientHeight, back: () => stage.resetView() };
   return (
-    <SettingValue server={def} send={(v: Def, phase: Phase) => set({ mapping: v }, phase)} inert={disabled !== null} things={mappingThings}>
+    <Dragged server={def} send={(v: Def, phase: Phase) => set({ mapping: v }, phase)} inert={inert}>
       {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} labels={labels} covers={covers} placeOf={placeOf} onLabelClick={onLabelClick} />}
-    </SettingValue>
+    </Dragged>
   );
 }
 
 interface DrawnProps {
-  h: HeldSetting<Def>;
+  h: DragValue<Def>;
   model: Model;
   lens: Sized;
   lights: Lights;
@@ -141,7 +136,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, labels, 
     return stage.onTap((strip) => {
       if (strip === null) return;
       const e = stripEnds(lights, strip);
-      if (e) h.complete(addStrip(h.value, e));
+      if (e) h.commit(addStrip(h.value, e));
     });
   }, [route, disabled, stage, lights, h]);
 
@@ -399,7 +394,7 @@ function Rings({ at, lens }: { at: Vec; lens: Sized }) {
 }
 
 interface GripProps {
-  h: HeldSetting<Def>;
+  h: DragValue<Def>;
   at: Vec | null;
   lens: Sized;
   label: string;
@@ -435,10 +430,9 @@ function OffPicture({ at, lens, label }: { at: Vec | null; lens: Sized; label: s
   );
 }
 
-/** A grip: dragged by a pointer (claimed at its own pointer-down), stepped by its keys. */
+/** A grip: dragged by a pointer (captured at its own pointer-down), stepped by its keys. */
 function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: GripProps) {
-  const { isDisabled, claim, touched, guard, report } = useGated({ disabled, changesLights: true, reasonElsewhere: true });
-  const complete = report('complete', (d: Def) => h.complete(d));
+  const { isDisabled, inert } = useGate({ disabled, changesLights: true, reasonElsewhere: true });
   const [dragging, setDragging] = useState(false);
   const box = useRef<HTMLElement | null>(null);
   // A pointer's point, in the overlay's (the canvas's) own pixels.
@@ -447,9 +441,8 @@ function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: Gri
     return { x: p.x - (r?.left ?? 0), y: p.y - (r?.top ?? 0) };
   };
   const pointer = usePointerDrag({
-    claim,
-    touched,
-    settings: [h],
+    inert,
+    values: [h],
     view: (v) => setDragging(v === 'dragging'),
     ended: () => setDragging(false),
     act: (a, p) => {
@@ -463,11 +456,9 @@ function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: Gri
   const p = placed(at, lens);
   if (!p.shown) return <OffPicture at={at} lens={lens} label={label} />;
   return (
-    <Guarded guard={guard}>
     <div
       ref={(node) => {
         box.current = node;
-        pointer.ref(node);
       }}
       role="slider"
       tabIndex={isDisabled ? -1 : 0}
@@ -487,7 +478,7 @@ function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: Gri
               const next = keys(e);
               if (!next) return;
               e.preventDefault();
-              complete(next);
+              h.commit(next);
             }
       }
     >
@@ -495,7 +486,6 @@ function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: Gri
           arrow from; the arm is its drawing, not a second grip. */}
       {kind === 'turn' && <Icon name="retry" size={14} className={styles.turnMark} />}
     </div>
-    </Guarded>
   );
 }
 
@@ -505,13 +495,12 @@ function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: Gri
  * beside its arrow, never on its line: to the right of the point switchAt gives, or to its left where the right has no
  * room. Across the ground, neither is marked, and either makes the sweep upright again.
  */
-function Switch({ h, place, frame, state, disabled }: { h: HeldSetting<Def>; place: SwitchPlace | null; frame: { w: number }; state: 'down' | 'up' | 'across'; disabled: string | null }) {
-  const { isDisabled, guard, report } = useGated({ disabled, changesLights: true, reasonElsewhere: true });
-  const set = report('set', (down: boolean) => h.complete(verticalDef(down)));
+function Switch({ h, place, frame, state, disabled }: { h: DragValue<Def>; place: SwitchPlace | null; frame: { w: number }; state: 'down' | 'up' | 'across'; disabled: string | null }) {
+  const { isDisabled } = useGate({ disabled, changesLights: true, reasonElsewhere: true });
+  const set = (down: boolean) => h.commit(verticalDef(down));
   if (!place) return null;
   const right = place.x + SWITCH_GAP + SWITCH_W <= frame.w - FLIP_INSET.x / 2;
   return (
-    <Guarded guard={guard}>
       <div
         role="radiogroup"
         aria-label={WORDS.sweepWay}
@@ -527,7 +516,6 @@ function Switch({ h, place, frame, state, disabled }: { h: HeldSetting<Def>; pla
           </button>
         ))}
       </div>
-    </Guarded>
   );
 }
 

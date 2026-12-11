@@ -13,7 +13,7 @@
 //            "Trying on · this screen only". Choosing changes the try-on's
 //            place, on this screen only: nothing reaches the house. A row
 //            being chosen says so until the server holds it, and a
-//            refusal is said under the list (app/edits.ts).
+//            refusal is said under the list.
 //   look     opened from a card's "Change where it is" (slice P4a). "{look}
 //            is on", the live house with no frame and the warm line: one
 //            tap moves real light. Never the cool frame or the cool line.
@@ -24,7 +24,6 @@
 // The chosen place is the server's, filled with a check. The down arrow
 // closes it and loses nothing.
 
-import { useSubjectIn } from '../kit/subject.ts';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { useMine } from '../api/client.ts';
@@ -46,9 +45,7 @@ import { Ladder } from '../kit/Ladder.tsx';
 import { ContextLine } from '../kit/Notes.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { thumbFor } from './Tonight.tsx';
-import { changeTryOn, useLock } from '../app/lock.ts';
-import { useShownTryOn } from '../app/putting.ts';
-import { outcomeText, partOf, useEdits } from '../app/edits.ts';
+import { outcomeText, useShownTryOn } from '../app/saving.ts';
 import { WORDS } from '../app/tryWords.ts';
 import { Link } from '../app/Link.tsx';
 import { CONDITION_WORDS, chosenPlace, holders, parentOfChosen, placeRows, placeSub, type PlaceRow } from '../app/places.ts';
@@ -73,26 +70,24 @@ const SAY = {
 /** The ladder's name over a look's list of places (FX1c, PT12), as a place's sheet names its own. */
 const HOW_WIDE = 'How wide';
 
-export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
-  // What it moves is the subject open here (decision 31's addendum): the try-on's sentence its screen resolved
-  // (TryItem), or the look on the house; from Tonight, nothing (a row only opens a place).
-  const moves = useSubjectIn(form === 'try' ? ['item'] : form === 'look' ? ['look'] : []);
-  const item = form === 'try' ? (moves?.id ?? '') : '';
-  const lookId = form === 'look' ? (moves?.id ?? '') : '';
+/**
+ * PlacePicker's id is what it moves: the try-on's sentence its screen resolved (TryItem), or the look on the house;
+ * from Tonight, nothing (a row only opens a place).
+ */
+export function PlacePicker({ form = 'try', id: moves = '' }: { form?: PickerForm; id?: string }) {
+  const item = form === 'try' ? moves : '';
+  const lookId = form === 'look' ? moves : '';
   const mine = useMine();
   const site = useSite();
   const house = useTopic('house');
   const library = useTopic('looks');
   const lights = useLights();
-  const lock = useLock();
-  const edits = useEdits();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const opened = useRef(false);
   const chosenRow = useRef<HTMLLIElement | null>(null);
   const [asked, setAsked] = useState<string | null>(null);
   const [moving, setMoving] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
-  // The try-on as shown (WP3's putting.ts: the sentence at the press while Put on is answered).
   const shownTryOn = useShownTryOn();
   // Its sentence, as resolved above it: one named and gone is gone, never another (decision 31's addendum, item 2).
   const tried = shownTryOn?.looks ?? [];
@@ -134,11 +129,10 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
   // The hold ends with the screen (a later update of the house leaves it be).
   const holding = useRef<(() => void) | null>(null);
   useEffect(() => () => holding.current?.(), []);
-  const busy = form === 'try' ? edits.busy(partOf('place', look?.item ?? '')) : moving.busy;
-  // The try-on's lock (app/lock.ts) for its form. From Tonight a row only
-  // opens a screen: it changes no lights, so it stays live.
-  const why = form === 'tonight' ? null : !lights.live ? lights.reason : form === 'try' ? lock : null;
-  const error = form === 'try' ? edits.error(partOf('place', look?.item ?? '')) : moving.error;
+  const busy = moving.busy;
+  // From Tonight a row only opens a screen: it changes no lights, so it stays live.
+  const why = form === 'tonight' ? null : !lights.live ? lights.reason : null;
+  const error = moving.error;
 
   const choose = (id: string) => {
     if (form === 'tonight') {
@@ -147,17 +141,13 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
     }
     if (!subject || id === chosen) return;
     setAsked(id);
-    // Choosing completes the choice (FX1, D8): back at the screen that asked, which shows the place chosen,
-    // its change waiting or answered there (the sentence's place part says a refusal). A change the lock
-    // refuses keeps the list open, with its reason.
-    if (look) {
-      if (changeTryOn(partOf('place', item), { item, place: { targets: [id], except: [] } })) close();
-      return;
-    }
-    if (onHouse) {
+    // Choosing completes the choice (FX1, D8): back at the screen that asked once the server has it; a refusal
+    // keeps the list open, with its reason.
+    if (look || onHouse) {
       setMoving({ busy: true, error: null });
-      // Part of the visit to the look's screens: one step for Undo with Adjust's other changes (settings/visit.ts).
-      const sent = act('look.change', { look: lookId, place: { targets: [id], except: [] } }, { group: visitGroup(lookId) });
+      const place = { targets: [id], except: [] };
+      // A look on the house: part of the visit to its screens, one step for Undo with Adjust's other changes (settings/visit.ts).
+      const sent = look ? act('tryon.change', { item, place }) : act('look.change', { look: lookId, place }, { group: visitGroup(lookId) });
       // The house moves at once: back at the look's screen once the house has it; a refusal stays here, said.
       void sent.outcome.then((out) => {
         const words = outcomeText(out, SAY.unconfirmed, SAY.unconfirmed);

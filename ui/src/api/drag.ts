@@ -50,35 +50,10 @@ export function createDrag<T>(send: (value: T, dragId: string) => Promise<unknow
   };
 }
 
-/** A step (false), a gesture's end (true), its abandonment ('cancel'), or its claim of the key ('claim'). */
-export type Phase = boolean | 'cancel' | 'claim';
-
-/** What a stepped value is sent with: its adjustment's identity, so one visit is one undo step. */
-export interface SendMeta {
-  group: string;
-}
+/** A step (false), a gesture's end (true), or its abandonment ('cancel'). */
+export type Phase = boolean | 'cancel';
 
 export type Values = Record<string, unknown>;
-
-/** A gesture's hold on a key: one gesture at a time per key. */
-export interface Lease {
-  live(): boolean;
-  refused: boolean;
-  revoked?: boolean;
-}
-
-let giving: Lease | null = null;
-
-/** under gives fn's values to the sender as lease's gesture's. */
-export function under<T>(lease: Lease | null, fn: () => T): T {
-  const was = giving;
-  giving = lease;
-  try {
-    return fn();
-  } finally {
-    giving = was;
-  }
-}
 
 export interface Sender {
   set(values: Values, phase: Phase): void;
@@ -95,11 +70,10 @@ export function createSender(
   press: (values: Values, key: string) => Pressed,
   o: { outcome?: ((key: string, values: Values, out: Outcome) => void) | undefined } = {},
 ): Sender {
-  const holders = new Map<string, Lease>();
-  const queues = new Map<string, { busy: boolean; pending: Values | null; end: boolean; lease: Lease | null; last: string | null }>();
+  const queues = new Map<string, { busy: boolean; pending: Values | null; end: boolean; last: string | null }>();
   const q = (key: string) => {
     let s = queues.get(key);
-    if (!s) queues.set(key, (s = { busy: false, pending: null, end: false, lease: null, last: null }));
+    if (!s) queues.set(key, (s = { busy: false, pending: null, end: false, last: null }));
     return s;
   };
   const pump = (key: string) => {
@@ -107,8 +81,6 @@ export function createSender(
     if (s.busy || !s.pending) return;
     const v = s.pending;
     s.pending = null;
-    // A waiting step whose gesture is no longer live is never sent.
-    if (!s.end && s.lease && !s.lease.live()) return;
     s.busy = true;
     s.last = JSON.stringify(v);
     void press(v, key)
@@ -122,26 +94,13 @@ export function createSender(
   return {
     set(values, phase) {
       const key = Object.keys(values).sort().join('+');
-      const lease = giving;
-      const holder = holders.get(key);
-      const other = !!holder && holder !== lease && holder.live();
-      if (phase === 'claim') {
-        if (!lease) return;
-        if (other || lease.revoked) lease.refused = true;
-        else holders.set(key, lease);
-        return;
-      }
-      if (phase === 'cancel') {
-        if (lease && holder !== lease) return;
-        if (lease) holders.delete(key);
-        // An abandoned gesture retires its own steps, never an end.
-        if (!q(key).end) q(key).pending = null;
-        return;
-      }
-      if (lease && (holder !== lease || other || lease.refused || lease.revoked)) return;
       const s = q(key);
+      if (phase === 'cancel') {
+        // An abandoned gesture retires its own steps, never an end.
+        if (!s.end) s.pending = null;
+        return;
+      }
       if (phase === true) {
-        if (lease) holders.delete(key);
         // A release that repeats the value just sent is not sent again.
         const repeat = !s.pending && s.last === JSON.stringify(values);
         s.last = null;
@@ -149,14 +108,11 @@ export function createSender(
       }
       s.pending = values;
       s.end = phase === true;
-      s.lease = lease;
       pump(key);
     },
     leave() {
       // A released value still goes: the person let go of it.
       for (const s of queues.values()) if (!s.end) s.pending = null;
-      for (const l of holders.values()) l.revoked = true;
-      holders.clear();
     },
     idle: () => [...queues.values()].every((s) => !s.busy && !s.pending),
   };

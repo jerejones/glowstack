@@ -23,7 +23,7 @@ import { createContext, useContext, useEffect, useRef, useState, type PointerEve
 import { lookRef } from '../app/lookRef.ts';
 import { useLink } from '../api/connection.ts';
 import { pressAct } from '../api/client.ts';
-import { createSender, under, type Sender } from '../api/drag.ts';
+import { createSender, type Sender } from '../api/drag.ts';
 import type { Outcome } from '../api/http.ts';
 import type { HouseLook, LibraryLook } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -39,16 +39,15 @@ import { Button } from '../kit/Button.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import { Card } from '../kit/Card.tsx';
 import { collapseMs } from '../styles/motion.ts';
-import { Guarded, useGated } from '../kit/control.tsx';
-import { useSetting } from '../kit/useSetting.ts';
-import { Subject } from '../kit/subject.ts';
+import { useGate } from '../kit/reason.tsx';
+import { usePress, type Fed } from '../kit/pointer.ts';
 import { Icon } from '../kit/Icon.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
 import { storedTryFirst } from '../app/deviceStore.ts';
 import { forgetHidden, undoHideTools, useJustHid } from '../app/device.ts';
 import { clock, WORDS } from '../words.ts';
-import { outcomeText } from '../app/edits.ts';
+import { outcomeText } from '../app/saving.ts';
 import { useNow } from '../app/useNow.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from '../app/useSite.ts';
@@ -57,7 +56,6 @@ import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
 import { useFitStage } from './useFitStage.ts';
-import { useHeld } from '../app/pressHold.ts';
 import { houseKinds, kindStrips } from '../app/keyKinds.ts';
 import { usePinnedHeight } from './pinned.ts';
 import { vars } from '../styles/vars.ts';
@@ -100,45 +98,41 @@ export interface Acts {
  *   and links: `[data-own-touch]`) is never a swipe; one that starts on
  *   the rest of the card is a swipe only once it has gone left, and is
  *   given up for good as soon as it goes up or down (a scroll).
- * - The touch is a press (kit/press.ts, decision 29), claimed with the
- *   card's permit (useGated, placed on the Guarded around the card): a
- *   touch that starts while the link is not live is not claimed, and
- *   losing the link ends a press under way; lifting the finger after the
- *   link is back takes nothing off. The controls inside claim their own
- *   touches first, and keep their own gates and clicks (data-stays-live).
+ * - The touch is a press (kit/pointer.ts): a touch that starts while the
+ *   link is not live is not taken, and losing the link ends a press under
+ *   way; lifting the finger after the link is back takes nothing off. The
+ *   controls inside take their own touches first, and keep their own gates
+ *   and clicks (data-stays-live).
  */
 function Swipeable({ name, onAway, children }: { name: string; onAway: () => void; children: ReactNode }) {
   const [dx, setDx] = useState(0);
-  const { report, claim, guard } = useGated({ changesLights: true });
-  const takeOff = report('away', onAway);
-  // The swipe's setting, release-only (decision 27): it sends nothing until the finger lifts, and then its
-  // one value takes the look off only when away. The touch is a press (press.ts, decision 29), the card's
-  // from its pointerdown, before it has become a swipe: every other ending (a system cancel, the window
-  // blurred, the link lost or the card inert, the card gone) ends it and its setting at once, and a later
-  // move or lift of that touch reaches nothing. The strip and the controls inside claim their own touches
-  // first; the card claims what is left.
-  const swipe = useSetting<boolean>(false, {
-    things: [], // a gesture's own: nothing is ever completed here
-    release: true,
-    send: (gone, phase) => {
-      // The swipe's end is a completed press of Take off, as the menu's is: sent with no Lease (api/sender.ts), so the
-      // take-off sender, whose key this gesture never claimed, takes it (review 7, M1: a gesture's value goes only
-      // from the Lease that claimed its key).
-      if (phase === true && gone) under(null, () => takeOff());
-    },
+  const { inert } = useGate({ changesLights: true });
+  const start = usePress(inert);
+  // The swipe's one value goes only when the finger lifts, and takes the look off only when away. The touch is a
+  // press from its pointerdown, before it has become a swipe: every other ending (a system cancel, the window
+  // blurred, the link lost or the card inert, the card gone) ends it at once, and a later move or lift of that
+  // touch reaches nothing. The strip and the controls inside take their own touches first; the card takes what is left.
+  const away = useRef(onAway);
+  useLayoutEffect(() => {
+    away.current = onAway;
   });
+  const swipe = useRef<Fed>({
+    change: () => {},
+    commit: (gone) => {
+      if (gone) away.current();
+    },
+  }).current;
   return (
-    <Guarded guard={guard}>
       <div
         className={cx(styles.swipe)}
         data-swiping={dx < 0 || undefined}
         onPointerDown={(e: PointerEvent<HTMLElement>) => {
           const el = e.currentTarget;
           const owned = !!(e.target as Element).closest('[data-own-touch], button, a, input, [role="button"], [role="slider"]');
-          claim(e, {
+          start(e, {
             adapter: swipeAdapter,
             ctx: { owned, width: () => el.getBoundingClientRect().width },
-            settings: [swipe],
+            values: [swipe],
             view: (v) => setDx((v as SwipeView).dx),
             ended: () => setDx(0),
           });
@@ -153,7 +147,6 @@ function Swipeable({ name, onAway, children }: { name: string; onAway: () => voi
           {children}
         </div>
       </div>
-    </Guarded>
   );
 }
 
@@ -579,23 +572,13 @@ export function Tonight() {
   const site = useSite();
   const now = useNow();
   const stale = link.kind === 'lost';
-  // The looks as they were when a press began, until the lift (R2-M2): which are on, in what order, where and in
-  // which form (a card or a line) is structure; each one's values (its brightness, its time) stay live.
-  const liveLooks = house?.looks ?? null;
-  const heldLooks = useHeld(liveLooks);
-  const looks =
-    heldLooks === liveLooks
-      ? liveLooks
-      : (heldLooks?.map((h) => {
-          const l = liveLooks?.find((x) => x.id === h.id);
-          return l ? { ...l, place: h.place, showing: h.showing, not_showing: h.not_showing, cant_light: h.cant_light, hidden_by: h.hidden_by } : h;
-        }) ?? null);
+  const looks = house?.looks ?? null;
   const places = site?.places ?? null;
   const where = (l: HouseLook) => placeLine(l.place, { places });
   const { leaving, errors, takeOff } = useTakeOff(looks);
   const stripStates = useTopic('strips');
   // The one line under the house speaks for all that is on (FX1c, PT13), leading to the light path of the whole house.
-  const dark = useHeld(houseDark(looks, site?.strips, stripStates?.strips, site?.places?.find((p) => p.everything)?.id));
+  const dark = houseDark(looks, site?.strips, stripStates?.strips, site?.places?.find((p) => p.everything)?.id);
   // The newest two cards whole above the favorites, pinned above the tab bar (FX1c, PT8): the second card (or the only
   // one) is what must end above them.
   // The cards as drawn (those still collapsing too), in order; the fit's question is the newest of them, up to its end
@@ -636,10 +619,7 @@ export function Tonight() {
           {cards.map(({ look: l, kind, over }, i, all) => (
             <li key={l.id} data-look={l.id} data-fit-end={i === Math.min(FULL, all.length) - 1 || undefined}>
               {over && <Over words={over} />}
-              {/* The card's look is its subject (decision 31): its strip, its swipe and its controls send to it. */}
-              <Subject kind="look" id={l.id}>
-                {one(l, kind === 'line', i === 0)}
-              </Subject>
+              {one(l, kind === 'line', i === 0)}
             </li>
           ))}
         </ol>

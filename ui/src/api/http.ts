@@ -96,7 +96,7 @@ export function replyOf(data: unknown): CommandReply {
   return { v: 0, text: '', ids: d.id ? [d.id] : [], undo: null, undo_step: null, data };
 }
 
-// Who waits for the answer of a press another fired (kit/setting.ts): the ids pressed while a caller sends, and
+// Who waits for the answer of a press another fired (api/drag.ts): the ids pressed while a caller sends, and
 // the outcome of each once fired.
 let collecting: string[] | null = null;
 const fired = new Map<string, Promise<Outcome>>();

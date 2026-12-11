@@ -249,7 +249,7 @@ export interface House {
   resize(): void;
   pick(x: number, y: number): Picked | null;
   /**
-   * A tap or a hold the stage's press made (house/tapHold.ts), at a point on the canvas, and whether Shift was down at
+   * A tap or a hold the canvas's press made (app/tapHold.ts), at a point on the canvas, and whether Shift was down at
    * the press: told to the pick listeners when it is on a light, and a tap on no light to the miss listeners.
    */
   tell(x: number, y: number, hold: boolean, shift?: boolean): void;
@@ -1275,8 +1275,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
 
   // ---- pointer: hover ----
   //
-  // A tap and a hold on the picture are a press of the kit's one owner (house/tapHold.ts, claimed by the stage,
-  // HouseStage.tsx, with the hold's timer the press's own, WP9 review 2, M2); the stage tells them back here (tell),
+  // A tap and a hold on the picture are a press (app/tapHold.ts, started by HouseCanvas.tsx with its hold timer);
+  // the canvas tells them back here (tell),
   // so every listener hears them as before. Here only a mouse with no button down is pointing at a strip.
   const local = (e: PointerEvent) => {
     const r = canvas.getBoundingClientRect();

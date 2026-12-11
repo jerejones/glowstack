@@ -18,15 +18,13 @@
 //   a list of parts     each part's settings (a firework's centers)
 //
 // Changes go out through set, as the settings list's do: a control's
-// press feeds its setting (kit/setting.ts, decision 29), which sends.
+// gesture feeds its drag value (kit/useDragValue.ts), which sends.
 
 import { useState } from 'react';
 import type { Palette, Setting, Travel } from '../api/model.ts';
 import { DARK } from '../kit/ledColor.ts';
-import { SettingValue, type Phase } from '../kit/useSetting.ts';
-import { memberKey } from '../kit/members.ts';
-import { WholeList } from '../kit/WholeList.tsx';
-import { useValueThings } from '../kit/members.ts';
+import { Dragged, type Phase } from '../kit/useDragValue.ts';
+import { useGate } from '../kit/reason.tsx';
 import { Bands } from '../kit/Bands.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { ColorEditor, onScreenColor } from '../kit/ColorEditor.tsx';
@@ -53,7 +51,7 @@ export interface SettingEditorProps {
   set: (values: Record<string, unknown>, end: Phase) => void;
   /** A band's Change color: open Color for band i. */
   onRecolor: (i: number) => void;
-  /** Why its controls cannot act now (a try-on's lock, app/lock.ts), or null: they are inert, and a press under way ends. */
+  /** Why its controls cannot act now (the lights offline), or null: they are inert, and a press under way ends. */
   disabled?: string | null | undefined;
 }
 
@@ -70,18 +68,15 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
   const bandAt = band;
   const v = read(row, values, schema, perMeter);
   const set = (value: unknown, end: Phase) => onSet({ [row.key]: value }, end);
-  // What its values are, as the server names their writes (S50; review 2, B1): a look's on the house, none for this screen's own.
-  const rowThings = useValueThings(row.key);
-  const seeThroughPrefix = row.key.endsWith('see-through') ? row.key.slice(0, -'see-through'.length) : '';
-  const seeThroughThings = useValueThings([seeThroughPrefix + 'blend', seeThroughPrefix + 'opacity']);
   const common = { changesLights: true as const, disabled };
+  const { inert } = useGate(common);
   let body;
   switch (row.kind) {
     case 'color': {
       body = (
-        <SettingValue server={v.kind === 'text' ? v.value : DARK} send={set} things={rowThings}>
+        <Dragged server={v.kind === 'text' ? v.value : DARK} send={set} inert={inert}>
           {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} setting={h} {...common} />}
-        </SettingValue>
+        </Dragged>
       );
       break;
     }
@@ -94,24 +89,18 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
       const write = (b: typeof bands) => (widths && r ? writeBands(b, perMeter, r.form) : b.map((x) => x.color));
       if (bandAt !== null && bands[bandAt]) {
         body = (
-          // A band is a position in a list written whole (decision 31, kit/members.ts): another length is another
-          // editor, and another hand's list under a live drag ends it and remounts the editor (WholeList).
-          <WholeList setting={row.key}>
-            <SettingValue key={memberKey(0, bands.length, bandAt)} things={rowThings} server={bands[bandAt]?.color ?? DARK} send={(c: string, phase: Phase) => set(write(setColor(bands, bandAt, c)), phase)}>
-              {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} setting={h} {...common} />}
-            </SettingValue>
-          </WholeList>
+          // A band is a position in a list written whole: another length is another editor.
+          <Dragged key={`${bands.length}:${bandAt}`} inert={inert} server={bands[bandAt]?.color ?? DARK} send={(c: string, phase: Phase) => set(write(setColor(bands, bandAt, c)), phase)}>
+            {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} setting={h} {...common} />}
+          </Dragged>
         );
         break;
       }
       body = (
-        // The membership boundary, outside the held value (decision 31's addendum, item 3; decision 34): another hand's
-        // write of the list, as the server lists it, ends what is held and remounts the whole editor, strip and rows.
-        <WholeList setting={row.key}>
-          <SettingValue server={bands} things={rowThings} send={(b: typeof bands, phase: Phase) => set(write(b), phase)}>
-            {(h) => <Bands bands={h.value} widths={widths} perMeter={perMeter} setting={h} onRecolor={onRecolor} {...common} />}
-          </SettingValue>
-        </WholeList>
+        // Another length is another editor, strip and rows.
+        <Dragged key={bands.length} server={bands} inert={inert} send={(b: typeof bands, phase: Phase) => set(write(b), phase)}>
+          {(h) => <Bands bands={h.value} widths={widths} perMeter={perMeter} setting={h} onRecolor={onRecolor} {...common} />}
+        </Dragged>
       );
       break;
     }
@@ -164,7 +153,7 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
       const prefix = row.key.slice(0, -'see-through'.length);
       body =
         v.kind === 'seeThrough' ? (
-          <SettingValue server={{ blend: v.blend, opacity: v.opacity }} things={seeThroughThings} send={(w: { blend: string; opacity: number }, phase: Phase) => onSet({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity }, phase)}>
+          <Dragged server={{ blend: v.blend, opacity: v.opacity }} inert={inert} send={(w: { blend: string; opacity: number }, phase: Phase) => onSet({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity }, phase)}>
             {(h) => (
               <SeeThrough
                 blend={h.value.blend}
@@ -174,7 +163,7 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
                 {...common}
               />
             )}
-          </SettingValue>
+          </Dragged>
         ) : null;
       break;
     }

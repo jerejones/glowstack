@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { actAdapter, actTimes, cueAdapter, cueTimes, MIN_LEN, momentAt, nudge, placeAt, scrubAdapter, type CueCtx, type CueDragState } from './drags.ts';
-import type { Effect } from '../kit/press.ts';
+import type { Effect } from '../kit/pointer.ts';
 
 const cue = { at: 10, for: 20, fade_in: 2, fade_out: 3 };
 

@@ -12,7 +12,7 @@
 import type { Ref } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { Icon, type IconName } from './Icon.tsx';
-import { defined, Reasoned, useGated, type Gated } from './control.tsx';
+import { defined, Reasoned, useGate, type Gated } from './reason.tsx';
 import styles from './IconButton.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -36,14 +36,14 @@ export interface IconButtonProps extends Gated {
 }
 
 export function IconButton({ icon, label, filled = false, on, dot = false, onPress, className, buttonRef, tabStop = true, expanded, controls, ...gate }: IconButtonProps) {
-  const { isDisabled, reason, report, guard } = useGated(gate);
+  const { isDisabled, reason } = useGate(gate);
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard}>
+    <Reasoned reason={reason} disabled={isDisabled}>
       {(describedBy) => (
         <AriaButton
           className={cx(styles.ib, filled && styles.filled, on && styles.on, className)}
           aria-label={label}
-          {...defined({ ref: buttonRef, 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })}
+          {...defined({ ref: buttonRef, 'aria-describedby': describedBy, onPress })}
           isDisabled={isDisabled}
           excludeFromTabOrder={!tabStop}
           {...(on !== undefined ? { 'aria-pressed': on } : {})}

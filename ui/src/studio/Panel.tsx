@@ -16,32 +16,28 @@
 // what it sets) and nothing else. Discard and Escape drop what is waiting
 // (all of it, as one try-on), which changes nothing on the house.
 //
-// Put on names the try-on's version as shown (decision 19, app/putting.ts),
-// waits while a change is unanswered, and from the press until the answer
-// the panel's sentence holds still.
+// Put on sends the try-on shown (app/saving.ts), and from the press until
+// the answer the panel's controls wait.
 
-import { abandonEverywhere } from '../kit/press.ts';
+import { escapePress } from '../kit/pointer.ts';
 import { act } from '../api/client.ts';
 import { vars } from '../styles/vars.ts';
 import { ownColors } from './stack.ts';
 import { Ribbon } from '../kit/Ribbon.tsx';
 import { ROW_WORDS } from './rowWords.ts';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { restColors } from '../api/thumbs.ts';
 import type { HouseLook, LifetimeSet, Site, TryOn } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { outcomeText, useEdits } from '../app/edits.ts';
-import { raise, useLock } from '../app/lock.ts';
+import { outcomeText, raise, useSave } from '../app/saving.ts';
 import { placeRows } from '../app/places.ts';
-import { putOn, refusedText, usePutting } from '../app/putting.ts';
 import { SettingEditor } from '../app/SettingEditor.tsx';
 import { LookRibbon, useSprite } from '../app/Thumb.tsx';
 import { alsoLine, conditionLine, conditionShort, darkLine, raiseList, raiseWords, TIMES, timeKey, timeWords, unlit } from '../app/tryon.ts';
 import { placeLine } from '../app/placeLine.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
-import { SettingValue, type Phase } from '../kit/useSetting.ts';
+import { useDragValue } from '../kit/useDragValue.ts';
 import { Button } from '../kit/Button.tsx';
-import { Reasoned, ShareReason } from '../kit/control.tsx';
 import { Choice } from '../kit/Choice.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -62,10 +58,8 @@ import { fitWait, waitForms, type WaitForm } from './waitFit.ts';
 import { cutMiddle } from './fitName.ts';
 import { studio, useStudio } from './state.ts';
 import { changing } from '../app/tryEdit.ts';
-import { useValueThings } from '../kit/members.ts';
-import { useSubjectPath } from '../kit/subject.ts';
 import { afterFootRoom, holdFoot, sendsInView } from './sendsSeen.ts';
-import { shownOf, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
+import { panelSubject, shownOf, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
 import { WORDS } from './words.ts';
 import { PanelTravel } from './PanelTravel.tsx';
 import { Sends } from './Sends.tsx';
@@ -75,7 +69,7 @@ import type { StageAPI } from '../app/HouseStage.tsx';
 import styles from './Panel.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
-import { discardTryOn } from './actions.ts';
+import { discardTryOn, putOn } from './actions.ts';
 
 export interface PanelProps {
   subject: Subject;
@@ -137,23 +131,17 @@ function PlaceChoice({ site, house, value, disabled, onChange }: { site: Site; h
 
 /**
  * A length or an end time typed in the bar's forms (typedTime.ts): used with Enter or its button; what is wrong is said
- * once it is asked for. Enter and the button both go through the kit (FX2 review 1, M3): Enter is the field's own
- * reported action, the button its press, and each gives one offer drawn in the same render, the lifetime parsed and
- * the subject this instance has for its life (decision 31), so what is sent is what was shown, and a disabled or
- * inert field or button sends nothing.
+ * once it is asked for.
  */
 function TypedTime({ disabled, onPick }: { disabled: string | null; onPick: (lifetime: LifetimeSet) => void }) {
   const [typed, setTyped] = useState('');
   const [asked, setAsked] = useState(false);
-  const subject = useSubjectPath();
   const got = typedTime(typed, new Date());
   const error = asked && got && 'error' in got ? got.error : null;
-  const offer: TimeOffer = { lifetime: got && 'lifetime' in got ? got.lifetime : null, subject };
-  const use = (o: unknown) => {
-    const t = o as TimeOffer;
+  const lifetime = got && 'lifetime' in got ? got.lifetime : null;
+  const use = () => {
     setAsked(true);
-    // The subject is the instance's for its life: an offer of another is never this one's to send.
-    if (t.lifetime && t.subject === subject) onPick(t.lifetime);
+    if (lifetime && disabled === null) onPick(lifetime);
   };
   return (
     <div className={styles.typedTime} data-typed-time>
@@ -169,19 +157,12 @@ function TypedTime({ disabled, onPick }: { disabled: string | null; onPick: (lif
           setAsked(false);
         }}
         onEnter={use}
-        enterOffer={offer}
       />
-      <Button tone="gray" size="sm" changesLights disabled={disabled ?? (offer.lifetime ? null : WORDS.typeATimeFirst)} onPress={() => use(offer)}>
+      <Button tone="gray" size="sm" changesLights disabled={disabled ?? (lifetime ? null : WORDS.typeATimeFirst)} onPress={use}>
         {got && 'words' in got ? WORDS.useTime(got.words) : WORDS.useTime(null)}
       </Button>
     </div>
   );
-}
-
-/** What a typed time's Enter or button sends: the lifetime parsed (null: nothing to use) and the subject it is for. */
-interface TimeOffer {
-  lifetime: LifetimeSet | null;
-  subject: string;
 }
 
 /**
@@ -280,26 +261,21 @@ const GROUPS: readonly { id: Group; label: string }[] = [
 ];
 
 export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose, putOnRef, menuSlot, house: houseAt }: PanelProps) {
-  // Three parts, so a control's gesture reaches only the one sender (decision 27): the lines, the subject's
-  // edit (its place and time), and the controls' path. One panel per subject (decision 31): the studio keys it by
-  // its look, so its sender is this subject's alone.
+  // The lines, the subject's edit (its place and time), and the controls' sender. One panel per subject: the studio
+  // keys it by its look, so its sender is this subject's alone.
+  const open = panelSubject(subject);
   const lines = useLines();
-  const edit = useTryEdit(lines.line);
-  const set = useEditSender(lines.line);
-  // What the brightness is, as the server names its writes: another hand's ends a completed step's showing (S50).
-  const brightnessThings = useValueThings('brightness');
+  const edit = useTryEdit(open, lines.line);
+  const set = useEditSender(open, lines.line);
   const shown = shownOf(subject);
-  const put = usePutting();
-  const edits = useEdits();
-  const lock = useLock();
-  // A control waits, saying why, while a Put on is unanswered (the lock). A chosen row's controls are ready at once:
-  // their first change makes its edit (decision 28).
-  const controlsWait = lock;
-  // The lock's one line (under the sentence), which the travel's group shares: its token says its reason elsewhere.
-  const lockLine = useId();
+  const raising = useSave();
   const house = useTopic('house');
   const server = useTopic('server');
   const st = useStudio();
+  // The controls wait while a Put on is unanswered.
+  const controlsWait = st.putting ? WORDS.waitForIt : null;
+  // The panel's Brightness, the look's only brightness control at a desk: its held value while dragged.
+  const bright = useDragValue(Math.round(shown.brightness * 100), (v: number, phase) => set({ brightness: v / 100 }, phase), { inert: controlsWait !== null });
   const look = subject.kind === 'item' ? subject.item : subject.look;
   const sprite = useSprite(look.look ? { look: look.look } : { pattern: look.pattern });
   // A look with no saved picture (a quick light) in its own color, as the stack draws it (SB29), never its pattern's.
@@ -312,11 +288,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   // When it takes itself off: a try-on's own; an edit's once its time was changed, else the look's on the house.
   const houseUntil = subject.kind === 'house' ? subject.look.until : (onHouse?.until ?? null);
   const life: LifetimeSet | null = subject.kind === 'item' && subject.item.lifetime ? subject.item.lifetime : isEdit && houseUntil ? { until: houseUntil } : null;
-  // What waits to be put on: the try-on's looks, less one that is gone (tryEdit.ts); and what the foot shows: with
-  // a first change unanswered and nothing yet to put on, Discard alone (footOf, review 5, S1).
+  // What waits to be put on: the try-on's looks, less one that is gone (tryEdit.ts).
   const waiting = changing(tryon?.looks).length > 0;
   const showsDark = (tryon?.dark ?? []).length > 0 && (waiting || subject.kind !== 'house');
-  const ft = footTable({ waiting: changing(tryon?.looks).length, pending: edits.pending, onHouse: onHouse !== null, put: put.kind === 'idle' || put.kind === 'putting' || put.kind === 'checking' || put.kind === 'notOn' || put.kind === 'refused' || put.kind === 'restarted' ? put.kind : 'idle', held: lock !== null, dark: showsDark });
+  const ft = footTable({ waiting: changing(tryon?.looks).length, onHouse: onHouse !== null, put: st.putting ? 'putting' : st.putError ? 'refused' : 'idle', held: false, dark: showsDark });
   const where = placeLine(look.place, { places: site.places });
   const underneath = (() => {
     const list = house?.looks ?? [];
@@ -470,7 +445,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
     setOffBusy(true);
     setOffError(null);
     // A press that removes a member of the stack ends every press at its source first (decision 31).
-    abandonEverywhere();
+    escapePress();
     void act('look.take_off', { look }).outcome.then((out) => {
       setOffBusy(false);
       if (out.kind === 'done') onClose();
@@ -489,25 +464,15 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
     if (target instanceof HTMLElement && (!now || now === document.body || p?.contains(now))) target.focus();
   }, [sub]);
 
-  // Put on: the warm button, or Try again; it waits for every change to settle.
-  let main: { words: string; busy: boolean };
-  if (put.kind === 'checking') main = { words: WORDS.checking, busy: true };
-  else if (put.kind === 'putting') main = { words: WORDS.puttingOn, busy: true };
-  else if (put.kind === 'notOn') main = { words: WORDS.tryAgain, busy: false };
-  else main = { words: server?.practice ? WORDS.putOnPractice : WORDS.putOnHouse, busy: false };
+  // Put on: the warm button; it waits for every change to settle.
+  const main = st.putting ? { words: WORDS.puttingOn, busy: true } : { words: server?.practice ? WORDS.putOnPractice : WORDS.putOnHouse, busy: false };
   // Put on's one rule (keys.ts, putOnReady), as its key and its cap read it: not ready and not busy, it is disabled and says why.
   const ready = putOnReady(context);
-  // A change on its way (no lock) is a moment's wait: Put on turns busy (its ring, inert, no line), so the foot keeps its
-  // height and the settings above it do not move on a first change (S19; FX2 review 2: its reason line under Put on
-  // grew the foot by two lines for the answer's time). A lock is not a moment's: disabled, its reason said.
-  const changeOnItsWay = !main.busy && !ready && !lock && edits.pending;
-  const wait = !main.busy && !ready && !changeOnItsWay ? lock : null;
   const press = () => {
-    if (!tryon) return;
-    if (put.kind === 'notOn') putOn(put.held, put.only, put.id);
+    if (!tryon || !ready) return;
     // Everything waiting goes (decision 30): seen first, whole (M2). With no list wholly in view, Put on's question shows
     // it; the foot's list given its room first (SB6: held back only while the control just used was near it).
-    else afterFootRoom(() => (sendsInView() ? putOn(tryon, false) : studio.setAskSends(true)));
+    afterFootRoom(() => (sendsInView() ? putOn(tryon, false) : studio.setAskSends(true)));
   };
   // The Enter cap: only where Enter presses this button (keys.ts), or with the keyboard on it.
   const focusedHere = st.where === 'button' && document.activeElement?.closest('[data-put-on]') !== null;
@@ -618,11 +583,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
         </div>
       )}
       <div ref={scrollRef} className={styles.scroll} onScroll={measureMore} data-panel-scroll data-group={body ? undefined : group}>
-        {/* The lock's reason, under the sentence, for its place and time tokens (K2b, item 8: they say it elsewhere). */}
-        <Reasoned reason={controlsWait} block lineId={lockLine}>
-          {() => (
-            // What, Where, For how long: a label each, their controls lined up in one column (the owner: "The dropdowns
-            // should line up.").
+        {/* What, Where, For how long: a label each, their controls lined up in one column (the owner: "The dropdowns
+            should line up."). */}
             <div className={styles.sentence} data-sentence>
               <span className={cx(text.m, styles.word)}>{WORDS.rWhat}</span>
               <span className={cx(styles.lookToken)} data-part="look" data-look={look.look}>
@@ -630,17 +592,15 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 <span className={styles.lookWords}>{look.name}</span>
               </span>
               <span className={cx(text.m, styles.word)}>{WORDS.rWhere}</span>
-              <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'place' })}>
+              <Token changesLights disabled={controlsWait} onPress={() => studio.open({ kind: 'place' })}>
                 <span data-part="place">{where}</span>
               </Token>
               {/* How long it stays, for a look that is on too (S18): the edit's time once one is chosen, else the house's. */}
               <span className={cx(text.m, styles.word)}>{WORDS.forHowLong}</span>
-              <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'time' })}>
+              <Token changesLights disabled={controlsWait} onPress={() => studio.open({ kind: 'time' })}>
                 <span data-part="time">{timeWords(life, clock)}</span>
               </Token>
             </div>
-          )}
-        </Reasoned>
         {(lines.errors.place || lines.errors.time) && (
           <p className={cx(text.m, styles.error)} role="alert">
             {lines.errors.place ?? lines.errors.time}
@@ -709,11 +669,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             {group === 'own' && (
             <>
             <div className={styles.group} data-brightness-group>
-              <SettingValue server={Math.round(shown.brightness * 100)} send={(v: number, phase: Phase) => set({ brightness: v / 100 }, phase)} inert={controlsWait !== null} things={brightnessThings}>
-                {(h) => {
+              {(() => {
                       // The panel's Brightness is the look's only brightness control at a desk (FX2b-room: the chosen row draws
                       // no strip of its own), so it draws its own held value.
-                      const v = h.value;
+                      const v = bright.value;
                       // A value waiting is marked here as in its row (FX2b, SB24; rowWords.ts): the house's, then the one waiting.
                       // The house's value, for a look that is on: known before any change, so the note's line is decided
                       // before the first change and nothing moves at it (FX2d, SC8).
@@ -723,7 +682,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                       const aside = was !== null ? <WaitNote was={was} waiting={waits} below={waitBelow} onBelow={setWaitBelow} /> : undefined;
                       return (
                         <>
-                          <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={v} colors={colors} changesLights disabled={controlsWait} setting={h} aside={aside} />
+                          <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={v} colors={colors} changesLights disabled={controlsWait} setting={bright} aside={aside} />
                           {/* Where no form of the note fits the heading's line, its own line under the strip, held from the
                               panel's opening and empty until a brightness waits (FX2d, SC8). */}
                           {was !== null && waitBelow && (
@@ -737,8 +696,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                           )}
                         </>
                       );
-                }}
-              </SettingValue>
+              })()}
               {lines.errors.brightness && (
                 <p className={cx(text.m, styles.error)} role="alert">
                   {lines.errors.brightness}
@@ -773,14 +731,13 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             )}
             </>
             )}
-            {/* The lock disables the travel's group too: it is described by the lock's line (K2b, item 8, after D6). */}
             {/* Travels kept mounted whichever group is open, and shown only in its own (FX2d); its handles on the house
                 are drawn only while that group is open (FX13, the owner: "only showing the travel arrows ... if I have
                 the travels tab selected? It screws with the colors when I'm on the Look tab."). */}
             <div hidden={group !== 'travel'} data-travel-group>
-            <ShareReason id={controlsWait ? lockLine : undefined}>
             <PanelTravel
               site={site}
+              open={open}
               lookName={look.name}
               speed={speedSaid}
               values={shown.values}
@@ -798,7 +755,6 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               covers={(subject.kind === 'item' ? subject.item.place : subject.look.place)?.spans ?? null}
               onChoose={() => studio.open({ kind: 'setting', key: 'mapping', band: null })}
             />
-            </ShareReason>
             </div>
             {group !== 'every' || perMeter === null ? null : (
               <div className={cx(styles.settings, styles.quiet)} data-every-settings>
@@ -846,24 +802,9 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
           // to part of the panel, and scrolls inside itself only past that, so the buttons and the settings above both
           // keep their room at every width and text size (S13).
           <div className={styles.footMore} data-foot-more data-given={footRoom === 0 || undefined} style={vars(footRoom !== null ? { '--foot-room': `${footRoom}px` } : {})}>
-            {ft.notice === 'checking' && put.kind === 'checking' && (
+            {ft.notice === 'refused' && st.putError && (
               <Notice tone="bad" live>
-                <strong>{WORDS.couldNotConfirm(put.name)}</strong> {WORDS.checkingKept}
-              </Notice>
-            )}
-            {ft.notice === 'notOn' && put.kind === 'notOn' && (
-              <Notice tone="bad" live>
-                <strong>{WORDS.didNotGoOn(put.name)}</strong> {WORDS.tryAgainWhy}
-              </Notice>
-            )}
-            {ft.notice === 'refused' && put.kind === 'refused' && (
-              <Notice tone="bad" live>
-                {refusedText(put, tryon)}
-              </Notice>
-            )}
-            {ft.notice === 'restarted' && (
-              <Notice tone="bad" live>
-                {WORDS.restartedPending}
+                {st.putError}
               </Notice>
             )}
             {/* The amber line, from P3a: why it won't show and the one-press raise, beside Put on whatever the settings
@@ -878,12 +819,12 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                   tone="warn"
                   size="sm"
                   block
-                  busy={edits.busy('raise')}
-                  error={edits.error('raise')}
+                  busy={raising.busy}
+                  error={raising.error}
                   changesLights
-                  disabled={edits.busy('raise') ? null : lock}
+                  disabled={controlsWait}
                   {...(raiseList(dark).length > 0 ? { label: `${raiseWords(dark)}: ${raiseList(dark).join(', ')}` } : {})}
-                  onPress={() => raise(dark)}
+                  onPress={() => raise(raising, dark)}
                 >
                   {raiseWords(dark)}
                 </Button>
@@ -916,7 +857,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             it acts at once and says so, and sends the take-off alone, never what is tried on. */}
         {ft.takeOff && onHouse && (
           <div className={styles.takeOff} data-take-off>
-            <Button tone="gray" size="sm" changesLights busy={offBusy} error={offError} offer={onHouse.id} label={`${WORDS.takeOffLook(onHouse.name)}: ${WORDS.takeOffNow}`} onPress={(pressed) => typeof pressed === 'string' && pressed && takeOff(pressed)}>
+            <Button tone="gray" size="sm" changesLights busy={offBusy} error={offError} label={`${WORDS.takeOffLook(onHouse.name)}: ${WORDS.takeOffNow}`} onPress={() => takeOff(onHouse.id)}>
               <TakeOffWords name={onHouse.name} />
             </Button>
             <span className={cx(text.m, styles.takeOffSays)} aria-hidden="true" data-take-off-says>
@@ -940,7 +881,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             </span>
             {ft.putOn && (
               <span className={styles.main} data-put-on>
-                <Button tone="primary" size="md" icon={main.busy || cap ? undefined : 'arrowup'} busy={main.busy || changeOnItsWay} label={changeOnItsWay ? `${main.words}: ${WORDS.waitForChange}` : undefined} block changesLights disabled={wait} buttonRef={putOnRef} onPress={press}>
+                <Button tone="primary" size="md" icon={main.busy || cap ? undefined : 'arrowup'} busy={main.busy} block changesLights buttonRef={putOnRef} onPress={press}>
                   <span className={styles.putWords}>
                     {main.words}
                     {cap && (

@@ -9,12 +9,11 @@ import { enterHint, holdHint, keyFor, KEYS, putOnReady, SHOW_TABLE, SHOW_WHERES,
 /** Every combination of what the screen holds. */
 function contexts(): Context[] {
   const out: Context[] = [];
-  for (let i = 0; i < 256; i++) {
-    const c = { waiting: !!(i & 1), canPutOn: !!(i & 2), sub: !!(i & 4), chosen: !!(i & 8), holding: !!(i & 16), pending: !!(i & 32), walking: !!(i & 64), place: !!(i & 128) };
-    // Put on can be pressed only with something waiting; holding, and a change unanswered, only while something waits.
+  for (let i = 0; i < 128; i++) {
+    const c = { waiting: !!(i & 1), canPutOn: !!(i & 2), sub: !!(i & 4), chosen: !!(i & 8), holding: !!(i & 16), walking: !!(i & 32), place: !!(i & 64) };
+    // Put on can be pressed only with something waiting; holding only while something waits.
     if (c.canPutOn && !c.waiting) continue;
     if (c.holding && !c.waiting) continue;
-    if (c.pending && !c.waiting) continue;
     out.push(c);
   }
   return out;
@@ -62,7 +61,7 @@ test('rule 2: Space and Enter on a focused button do what the button says, nothi
 test('rule 3: a key changes the house only as the warm button would, and only while it can be pressed', () => {
   every((k, w, c, a) => {
     if (a === 'putOn') {
-      assert.ok(c.waiting && c.canPutOn && !c.pending, `${k} on ${w} put on with nothing that could be put on now`);
+      assert.ok(c.waiting && c.canPutOn, `${k} on ${w} put on with nothing that could be put on now`);
       assert.ok(putOnReady(c));
       assert.ok(k === 'Enter' || k === 'CtrlEnter', `${k} put on`);
     }
@@ -70,30 +69,25 @@ test('rule 3: a key changes the house only as the warm button would, and only wh
     if (a === 'redo') assert.equal(k, 'Redo');
   });
   // Ctrl Enter does nothing when nothing is waiting.
-  for (const w of WHERES) assert.equal(keyFor('CtrlEnter', w, { waiting: false, canPutOn: false, sub: false, chosen: false, holding: false, pending: false, walking: false, place: false }), 'native');
+  for (const w of WHERES) assert.equal(keyFor('CtrlEnter', w, { waiting: false, canPutOn: false, sub: false, chosen: false, holding: false, walking: false, place: false }), 'native');
 });
 
-test('rule 3, review 1 M1: a change unanswered holds every key that puts on; the press does nothing and keeps nothing', () => {
-  // The pending cell of every key that changes the house: no putOn from anywhere, only notNow or the
-  // control's own; notNow is a press of Put on's key that does nothing (useKeys says so if its cap showed).
+test('rule 3, review 1 M1: Put on busy or locked holds every key that puts on; the press does nothing and keeps nothing', () => {
+  // notNow is a press of Put on's key that does nothing (useKeys says so if its cap showed).
   every((k, w, c, a) => {
-    if (!c.pending) return;
-    assert.notEqual(a, 'putOn', `${k} on ${w} put on with a change unanswered`);
-    const ready = keyFor(k, w, { ...c, pending: false, canPutOn: true });
+    if (!c.waiting || c.canPutOn) return;
+    const ready = keyFor(k, w, { ...c, canPutOn: true });
     if (ready === 'putOn') assert.equal(a, 'notNow', `${k} on ${w}: the press is refused, not native or kept`);
-    if (k === 'CtrlZ') assert.equal(a, ready, 'the house\'s Undo is the house\'s newest step, not the try-on\'s: a change to the try-on does not hold it');
   });
   // One rule for the key, the button and the cap: the cap shows only where the key puts on, and the key puts on only while putOnReady.
   for (const c of contexts()) for (const w of WHERES) {
     assert.equal(enterHint(w, c), keyFor('Enter', w, c) === 'putOn');
     if (enterHint(w, c)) assert.ok(putOnReady(c));
   }
-  const ready = { waiting: true, canPutOn: true, sub: false, chosen: false, holding: false, pending: false, walking: false, place: false };
-  assert.equal(keyFor('Enter', 'value', { ...ready, pending: true }), 'notNow', 'Enter on the slider whose change is unanswered');
-  assert.equal(keyFor('CtrlEnter', 'text', { ...ready, pending: true }), 'notNow');
+  const ready = { waiting: true, canPutOn: true, sub: false, chosen: false, holding: false, walking: false, place: false };
   assert.equal(keyFor('Enter', 'none', { ...ready, canPutOn: false }), 'notNow', 'busy or locked');
+  assert.equal(keyFor('CtrlEnter', 'text', { ...ready, canPutOn: false }), 'notNow');
   assert.equal(keyFor('Enter', 'none', { ...ready, waiting: false, canPutOn: false }), 'native', 'nothing waiting: Enter is not Put on\'s');
-  assert.equal(putOnReady({ ...ready, pending: true }), false);
 });
 
 test('rule 4: Space held shows what is on now only from the house or no control, and the hint follows', () => {
@@ -104,7 +98,7 @@ test('rule 4: Space held shows what is on now only from the house or no control,
     }
     if (k === 'Space') assert.equal(holdHint(w, c), a === 'holdStart' || (c.holding && (w === 'house' || w === 'none')), `the hint on ${w}`);
   });
-  const waiting = { waiting: true, canPutOn: true, sub: false, chosen: false, holding: false, pending: false, walking: false, place: false };
+  const waiting = { waiting: true, canPutOn: true, sub: false, chosen: false, holding: false, walking: false, place: false };
   assert.equal(holdHint('button', waiting), false, 'after a click on a look the keyboard is on the warm button: no Space cap');
   assert.equal(holdHint('house', waiting), true);
   assert.equal(holdHint('none', waiting), true);
@@ -139,7 +133,7 @@ test('D3a: the stack\'s stops: the arrows move along it, the menu key opens a ro
     }
     for (const w of WHERES) if (!['row', 'chosenRow', 'handle'].includes(w)) assert.equal(keyFor('Menu', w, c), 'native', w);
   }
-  const ready = { waiting: true, canPutOn: true, sub: false, chosen: true, holding: false, pending: false, walking: false, place: false };
+  const ready = { waiting: true, canPutOn: true, sub: false, chosen: true, holding: false, walking: false, place: false };
   assert.equal(keyFor('Enter', 'handle', ready), 'putOn', 'after a handle is moved, Enter puts it on');
   assert.equal(keyFor('Escape', 'chosenRow', { ...ready, waiting: false, canPutOn: false }), 'unchoose');
   assert.equal(whereOf({ tag: 'button', stack: 'chosenRow' }), 'chosenRow');
@@ -148,7 +142,7 @@ test('D3a: the stack\'s stops: the arrows move along it, the menu key opens a ro
 });
 
 test('D5: on the house the arrows walk the strips, Enter chooses the one the keyboard is on, Escape widens', () => {
-  const quiet: Context = { waiting: false, canPutOn: false, sub: false, chosen: false, holding: false, pending: false, walking: false, place: false };
+  const quiet: Context = { waiting: false, canPutOn: false, sub: false, chosen: false, holding: false, walking: false, place: false };
   for (const c of contexts()) {
     assert.equal(keyFor('Arrow', 'house', c), 'walk');
     for (const w of WHERES) if (!['house', 'view', 'calibrate', 'names', 'row', 'chosenRow'].includes(w)) assert.equal(keyFor('Arrow', w, c), 'native', `arrows on ${w} are its own`);
@@ -161,7 +155,7 @@ test('D5: on the house the arrows walk the strips, Enter chooses the one the key
   // Review 1, S2: Ctrl and an arrow turn and tilt the picture; anywhere else they are the focused control's (a word in a field).
   for (const c of contexts()) for (const w of WHERES) assert.equal(keyFor('CtrlArrow', w, c), w === 'house' || w === 'view' || w === 'calibrate' ? 'turn' : 'native', w);
   // WP9 review 1, S2: Shift and an arrow is the focused control's everywhere: a brightness strip steps a tenth (the
-  // chosen row's at a desk, kit/range.ts's shiftStep), the picture its own; no row of the stack takes it.
+  // chosen row's at a desk, kit/units.ts's shiftStep), the picture its own; no row of the stack takes it.
   for (const c of contexts()) for (const w of WHERES) assert.equal(keyFor('ShiftArrow', w, c), 'native', w);
   assert.equal(keyFor('Escape', 'house', { ...quiet, walking: true, place: true }), 'widen', 'a chosen place widens a rung');
   assert.equal(keyFor('Escape', 'none', { ...quiet, place: true }), 'widen');
@@ -174,11 +168,11 @@ test('rule 6: Escape never changes the house and closes the innermost thing firs
   every((k, w, c, a) => {
     if (k === 'Escape') assert.ok(!HOUSE.includes(a), `Escape on ${w}`);
   });
-  const all = { waiting: true, canPutOn: true, sub: true, chosen: true, holding: false, pending: false, walking: false, place: false };
+  const all = { waiting: true, canPutOn: true, sub: true, chosen: true, holding: false, walking: false, place: false };
   assert.equal(keyFor('Escape', 'none', all), 'closeSub', 'a setting open in the panel first');
   assert.equal(keyFor('Escape', 'none', { ...all, sub: false }), 'discard', 'then what is waiting, all of it');
   assert.equal(keyFor('Escape', 'none', { ...all, sub: false, waiting: false, canPutOn: false }), 'unchoose', 'then the chosen row');
-  assert.equal(keyFor('Escape', 'none', { waiting: false, canPutOn: false, sub: false, chosen: false, holding: false, pending: false, walking: false, place: false }), 'native');
+  assert.equal(keyFor('Escape', 'none', { waiting: false, canPutOn: false, sub: false, chosen: false, holding: false, walking: false, place: false }), 'native');
   assert.equal(keyFor('Escape', 'menu', all), 'native', 'an open menu closes itself');
 });
 
@@ -190,7 +184,7 @@ test('rule 6: Undo follows where the keyboard is, and leaves what is waiting alo
 });
 
 test('Enter puts on only where it has no other job; Ctrl Enter from anywhere but a menu', () => {
-  const ready = { waiting: true, canPutOn: true, sub: false, chosen: false, holding: false, pending: false, walking: false, place: false };
+  const ready = { waiting: true, canPutOn: true, sub: false, chosen: false, holding: false, walking: false, place: false };
   assert.equal(keyFor('Enter', 'none', ready), 'putOn');
   assert.equal(keyFor('Enter', 'value', ready), 'putOn', 'after a drag the keyboard is on the slider');
   assert.equal(keyFor('Enter', 'house', ready), 'putOn');

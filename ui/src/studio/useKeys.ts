@@ -13,13 +13,11 @@
 // and ends a held Space when it is let go, when focus moves, or when the
 // window loses focus (rule 4).
 
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { keyFor, type Action, type Context } from '../app/keys.ts';
 import { keyOf, passOn, whereNow } from '../app/deskKeys.ts';
 import { studio } from './state.ts';
-import { useCommitted } from '../kit/committed.ts';
-import { escapePress } from '../kit/press.ts';
-import { createHeldKeys } from '../kit/heldKey.ts';
+import { escapePress } from '../kit/pointer.ts';
 
 /** What the screen does for each action the table can name; 'native' and the hold are the dispatcher's own. */
 export type Doers = Record<Exclude<Action, 'native' | 'holdStart' | 'holdEnd'>, (e: KeyboardEvent) => void>;
@@ -29,32 +27,26 @@ export type Doers = Record<Exclude<Action, 'native' | 'holdStart' | 'holdEnd'>, 
  * is read at each key, so it is always what the screen shows now.
  */
 export function useKeys(context: Omit<Context, 'holding'>, doers: Doers): void {
-  const ctx = useCommitted(context);
-  const doer = useCommitted(doers);
+  const latest = useRef({ context, doers });
+  useLayoutEffect(() => {
+    latest.current = { context, doers };
+  });
 
   useEffect(() => {
-    const now = (): Context => ({ ...ctx(), holding: studio.get().holding });
+    const now = (): Context => ({ ...latest.current.context, holding: studio.get().holding });
     const run = (a: Action, e: KeyboardEvent) => {
       if (a === 'native') return;
       e.preventDefault();
       e.stopPropagation();
       if (a === 'holdStart') studio.setHolding(true);
       else if (a === 'holdEnd') studio.setHolding(false);
-      else doer()[a](e);
+      else latest.current.doers[a](e);
     };
-    const held = createHeldKeys<Element | null>();
     const down = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented || passOn.has(e)) return;
-      // A held key belongs to the subject it went down on (kit/heldKey.ts): a repeat after the keyboard moved does
-      // nothing, the control's own action included, until the key is let go.
-      if (!held.down(e.key, e.repeat, document.activeElement)) {
-        e.preventDefault();
-        e.stopPropagation();
-        return;
-      }
       const key = keyOf(e);
       if (!key) return;
-      // Escape's first rule, the same in every desk screen (kit/press.ts, escapePress): a drag in progress is the
+      // Escape's first rule, the same in every desk screen (kit/pointer.ts, escapePress): a drag in progress is the
       // innermost thing; it ends, abandoned, and this Escape does nothing else.
       if (key === 'Escape' && escapePress()) {
         e.preventDefault();
@@ -71,14 +63,11 @@ export function useKeys(context: Omit<Context, 'holding'>, doers: Doers): void {
       run(keyFor(key, where, c), e);
     };
     const up = (e: KeyboardEvent) => {
-      held.up(e.key);
       if (e.key !== ' ') return;
       run(keyFor('SpaceUp', whereNow(), now()), e);
     };
     const focus = () => {
-      // Focus moved: a held Space ends (rule 4), every held key's sequence is over (kit/heldKey.ts, moved: also when the
-      // keyboard comes back), and the hints follow the keyboard.
-      held.moved();
+      // Focus moved: a held Space ends (rule 4), and the hints follow the keyboard.
       if (studio.get().holding) studio.setHolding(false);
       studio.setWhere(whereNow());
     };
@@ -97,5 +86,5 @@ export function useKeys(context: Omit<Context, 'holding'>, doers: Doers): void {
       window.removeEventListener('blur', blur);
       studio.setHolding(false);
     };
-  }, [ctx, doer]);
+  }, []);
 }
