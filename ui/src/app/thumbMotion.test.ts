@@ -4,8 +4,7 @@
 
 // A look's thumbnail moving or at rest (thumbMotion.ts), with the page's
 // loop, its reduced-motion setting and what is on screen played by the
-// test: what styles.test.mjs saw as canvases changing, or not, over a
-// second of a page's time.
+// test.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { followMotion, frameAt, type ThumbWorld } from './thumbMotion.ts';

@@ -4,7 +4,7 @@
 
 // The renderer when the browser makes no WebGL context: createHouse says
 // so, and the picture stands down for the list of places with the line
-// that says why (what gl.test.mjs's WebGL-disabled case read off a page).
+// that says why.
 // The canvas is a stand-in whose getContext answers nothing, as a
 // browser's does with WebGL turned off; no DOM.
 import test from 'node:test';

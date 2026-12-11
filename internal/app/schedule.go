@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/schedule"
 )
@@ -149,7 +148,7 @@ func RunSchedule(ctx context.Context, a *App) error {
 		now := a.Clock.Now()
 		s.Tick(now)
 		d := max(min(scheduleWake, s.nextStart(now).Sub(now)), 10*time.Millisecond)
-		stop := afterFunc(a.Clock, d, func() {
+		t := time.AfterFunc(d, func() {
 			select {
 			case wake <- struct{}{}:
 			default:
@@ -157,27 +156,11 @@ func RunSchedule(ctx context.Context, a *App) error {
 		})
 		select {
 		case <-ctx.Done():
-			stop()
+			t.Stop()
 			return nil
 		case <-wake:
 		}
 	}
-}
-
-// timedSource is a clock that keeps its own timers.
-type timedSource interface {
-	AfterFunc(time.Duration, func()) func() bool
-}
-
-var _ timedSource = (*clock.Settable)(nil)
-
-// afterFunc runs f once d has passed on c: on c's own time when it keeps
-// timers (a Settable, which a Set moves), else the system's.
-func afterFunc(c clock.Source, d time.Duration, f func()) (stop func() bool) {
-	if t, ok := c.(timedSource); ok {
-		return t.AfterFunc(d, f)
-	}
-	return time.AfterFunc(d, f).Stop
 }
 
 // nextStart is the earliest start after now of any timed look that is on.

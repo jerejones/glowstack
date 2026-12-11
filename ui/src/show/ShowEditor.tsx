@@ -612,10 +612,11 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       const shown = name && !now.some((v) => v.show === rootId) ? [...now, r] : now;
       return rootPresses.save(saveExpect(shown), name).then((o) => {
         // Kept as a new show: the editor goes to it. An ordinary save keeps the editor where it is.
-        if (o.kind === 'done' && name && o.reply.look) {
+        const saved = o.kind === 'done' ? o.reply.ids?.[0] : undefined;
+        if (name && saved) {
           const sc = editorRef.current?.querySelector<HTMLElement>('[data-scroller]');
-          CARRIED.set(o.reply.look, { ...scaleNow.current, left: sc?.scrollLeft ?? 0, top: sc?.scrollTop ?? 0 });
-          navigate(showPath(o.reply.look), { replace: true });
+          CARRIED.set(saved, { ...scaleNow.current, left: sc?.scrollLeft ?? 0, top: sc?.scrollTop ?? 0 });
+          navigate(showPath(saved), { replace: true });
         }
         return o;
       });

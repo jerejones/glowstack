@@ -244,10 +244,9 @@ func TestRebootAfterOfflineRefreshesSettings(t *testing.T) {
 }
 
 // Run's schedule (WP16 review 1, M5): a round of checks at start, then one
-// a minute (DefaultInterval), and one at once when CheckNow asks (the test
-// servers' seam: SIGUSR1 with --loopback). Each tick is the test's, at a
+// a minute (DefaultInterval). Each tick is the test's, at a
 // time the manual clock gives, so nothing here waits on the clock.
-func TestRunChecksAtStartEveryMinuteAndWhenAsked(t *testing.T) {
+func TestRunChecksAtStartAndEveryMinute(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/json/info" {
@@ -274,24 +273,9 @@ func TestRunChecksAtStartEveryMinuteAndWhenAsked(t *testing.T) {
 			t.Fatalf("no round of checks %s", what)
 		}
 	}
-	// OnRound is told after each round, before that round's asks are answered (T-power).
-	// The third round is CheckNow's: its watcher waits until the test has published the ask's channel, so its check
-	// that the ask is still open is always made (T-power review 1, N1).
+	// OnRound is told after each round (T-power).
 	var told atomic.Int32
-	var answeredFirst atomic.Bool
-	var pending <-chan struct{}
-	published := make(chan struct{})
-	m.OnRound(func() {
-		if told.Add(1) != 3 {
-			return
-		}
-		<-published
-		select {
-		case <-pending:
-			answeredFirst.Store(true)
-		default:
-		}
-	})
+	m.OnRound(func() { told.Add(1) })
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error)
 	go func() { done <- m.Run(ctx) }()
@@ -308,26 +292,14 @@ func TestRunChecksAtStartEveryMinuteAndWhenAsked(t *testing.T) {
 	if n := hits.Load(); n != 2 {
 		t.Fatalf("checks after a minute's tick: %d", n)
 	}
-	answered := m.CheckNow()
-	pending = answered
-	close(published)
-	round("after CheckNow")
-	if told.Load() != 3 || answeredFirst.Load() {
-		t.Fatalf("OnRound told %d times (want a round's 3), the ask answered before it: %v", told.Load(), answeredFirst.Load())
-	}
-	select {
-	case <-answered:
-	default:
-		t.Fatal("the round CheckNow asked for is done, and its channel is still open")
-	}
-	if n := hits.Load(); n != 3 || m.Status()[0].Reachable {
-		t.Fatalf("checks after CheckNow: %d, %+v", n, m.Status()[0])
+	if told.Load() != 2 || m.Status()[0].Reachable {
+		t.Fatalf("OnRound told %d times (want 2), status %+v", told.Load(), m.Status()[0])
 	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if n := hits.Load(); n != 3 {
-		t.Fatalf("a round with no tick and no ask: %d checks", n)
+	if n := hits.Load(); n != 2 {
+		t.Fatalf("a round with no tick: %d checks", n)
 	}
 }

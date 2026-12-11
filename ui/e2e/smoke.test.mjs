@@ -2,91 +2,101 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The smoke check: every route scripts/routes.sh lists, on the large
-// fictional site with its standard looks on, at a phone's width and a
-// desk's. Each load must come to rest (app/ready.ts) with no console
-// error, no uncaught page error, no failed request and nothing wider
-// than the window.
-//
-//   SMOKE_ROUTES=look/*,looks   only these routes (exact, or a prefix ending in *)
-//   SMOKE_JOBS=n                pages loaded at once (default: half the threads, 2 to 8)
-import { after, before, test } from 'node:test';
+// The smoke check: every path tools/routes.ts lists for a busy large
+// fictional site, on a phone (390×844) and a desk (1440×900), loads with no
+// console or page error, no failed request, nothing wider than the screen,
+// and its heading. /card (the Home Assistant card) loads without the 3D
+// house. Where Playwright has WebKit installed, the home screen and the
+// card load in it too.
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { after, before, describe, test } from 'node:test';
 import { listRoutes } from '../tools/routes.ts';
-import { busy, chrome, playwright, startGlowstack, watch } from './harness.mjs';
-import { loadRoute, parallel, pool, WIDTHS } from './load.mjs';
+import { DESK, PHONE, busy, chrome, open, playwright, startGlowstack } from './harness.mjs';
 
 const pw = playwright();
-const skip = pw ? false : 'PLAYWRIGHT is not set';
 
-/** The widths each route is loaded at: the narrowest phone and the widest desk load.mjs names. */
-const SMOKE_WIDTHS = [WIDTHS[0], WIDTHS[WIDTHS.length - 1]];
-
-/** chosen keeps the routes spec names ("look/*,looks"), or every route without one. */
-export function chosen(routes, spec, mount = '/') {
-  if (!spec) return routes;
-  const wanted = spec.split(',').map((s) => s.trim()).filter(Boolean).map((s) => mount + s.replace(/^\//, ''));
-  return routes.filter((r) => wanted.some((w) => (w.endsWith('*') ? r.startsWith(w.slice(0, -1)) : r === w)));
+/** pool runs fn over xs, n at a time; it rejects with every failure. */
+async function pool(xs, n, fn) {
+  const failed = [];
+  let i = 0;
+  await Promise.all(Array.from({ length: n }, async () => {
+    while (i < xs.length) {
+      const x = xs[i++];
+      try { await fn(x); } catch (e) { failed.push(`${x}: ${e.message.split('\n')[0]}`); }
+    }
+  }));
+  assert.deepEqual(failed, []);
 }
 
-/** overflow runs in the page: the elements wider than the window, by their tag and a little of their text. */
-function overflow() {
-  const width = document.documentElement.clientWidth;
-  if (document.documentElement.scrollWidth <= width) return [];
-  const out = [];
-  for (const el of document.body.querySelectorAll('*')) {
-    const r = el.getBoundingClientRect();
-    if (r.width === 0 || r.right <= width + 1) continue;
-    // Only the outermost: a child of an element already listed adds nothing.
-    if (out.some((o) => o.el.contains(el))) continue;
-    out.push({ el, what: `<${el.localName}>${el.id ? '#' + el.id : ''} "${(el.textContent ?? '').trim().slice(0, 30)}" ends at ${Math.round(r.right)}` });
+/** checks is what every screen must be, run in the page: its heading, nothing wider than the screen. */
+const checks = () => {
+  const html = document.documentElement;
+  const wide = [...document.querySelectorAll('body *')]
+    .filter((e) => e.getBoundingClientRect().right > html.clientWidth + 1 && getComputedStyle(e).position !== 'fixed')
+    .slice(0, 3).map((e) => e.outerHTML.slice(0, 80));
+  return {
+    heading: document.querySelector('h1[data-heading]') !== null,
+    overflow: html.scrollWidth > html.clientWidth ? wide : [],
+  };
+};
+
+describe('every screen', { skip: !pw && 'PLAYWRIGHT is not set' }, () => {
+  let gs, paths, browser;
+  before(async () => {
+    gs = await startGlowstack(undefined, { fakes: true });
+    busy(gs.url);
+    paths = await listRoutes(gs.url);
+    browser = await chrome(pw);
+  });
+  after(async () => {
+    await browser?.close();
+    await gs?.stop();
+  });
+
+  for (const [form, size] of [['phone', PHONE], ['desk', DESK]]) {
+    test(`on a ${form}`, async () => {
+      assert.ok(paths.length > 30, `routes: ${paths.length}`);
+      await pool(paths, 8, async (path) => {
+        const ctx = await browser.newContext(size);
+        try {
+          const { page, errors } = await open(ctx, gs.url + path);
+          const { heading, overflow } = await page.evaluate(checks);
+          assert.ok(heading, 'no h1[data-heading]');
+          assert.deepEqual(overflow, [], 'wider than the screen');
+          assert.deepEqual(errors, [], 'console or page errors');
+        } finally {
+          await ctx.close();
+        }
+      });
+    });
   }
-  return [`page ${document.documentElement.scrollWidth} px wide in a ${width} px window`, ...out.slice(0, 5).map((o) => o.what)];
-}
 
-let gs, browser;
-before(async () => {
-  if (skip) return;
-  gs = await startGlowstack();
-  busy(gs.url);
-  browser = await chrome(pw);
-});
-after(async () => {
-  await browser?.close();
-  await gs?.stop();
-});
+  test('the card loads without the 3D house', async () => {
+    const ctx = await browser.newContext(PHONE);
+    try {
+      const house = [];
+      ctx.on('request', (r) => { if (/\/assets\/(house|HouseStage)-/.test(r.url())) house.push(r.url()); });
+      const { errors } = await open(ctx, gs.url + '/card');
+      assert.deepEqual(house, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+    }
+  });
 
-/** check loads one route at one width and returns its problems, each a line. */
-async function check(route, w) {
-  const ctx = await browser.newContext({ viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch });
-  try {
-    const page = await ctx.newPage();
-    const seen = watch(page);
-    const loaded = await loadRoute(page, gs.url, route);
-    const problems = [];
-    if (!loaded.rested) problems.push(`never at rest: ${loaded.why ?? '?'}`);
-    else problems.push(...(await page.evaluate(overflow)).map((l) => 'overflow: ' + l));
-    problems.push(...seen.errors);
-    return problems.map((p) => `${route} at ${w.width}: ${p}`);
-  } finally {
-    await ctx.close();
-  }
-}
-
-test('chosen keeps the routes a spec names', () => {
-  const all = ['/', '/looks', '/look/a', '/look/b', '/device'];
-  assert.deepEqual(chosen(all, ''), all);
-  assert.deepEqual(chosen(all, 'look/*,device'), ['/look/a', '/look/b', '/device']);
-  assert.deepEqual(chosen(all, 'looks'), ['/looks']);
-});
-
-test('every route loads clean at a phone and a desk width', { skip, timeout: 10 * 60_000 }, async (t) => {
-  const listed = await listRoutes(gs.url);
-  assert.ok(listed.length > 10, `routes.sh lists the site's screens: ${listed.length}`);
-  const routes = chosen(listed, process.env.SMOKE_ROUTES);
-  assert.ok(routes.length, `SMOKE_ROUTES=${process.env.SMOKE_ROUTES} names no route`);
-  const jobs = routes.flatMap((r) => SMOKE_WIDTHS.map((w) => () => check(r, w)));
-  const found = (await pool(jobs, parallel())).flat();
-  t.diagnostic(`smoke: ${routes.length} routes at ${SMOKE_WIDTHS.map((w) => w.width).join(' and ')} px`);
-  assert.deepEqual(found, [], '\n' + found.join('\n'));
+  // Without WebKit there is no test here: scripts/check.sh says so in its last line.
+  if (pw && existsSync(pw.webkit.executablePath())) test('in WebKit', async () => {
+    const wk = await pw.webkit.launch();
+    try {
+      for (const path of ['/', '/card']) {
+        const ctx = await wk.newContext(PHONE);
+        const { errors } = await open(ctx, gs.url + path);
+        assert.deepEqual(errors, [], path);
+        await ctx.close();
+      }
+    } finally {
+      await wk.close();
+    }
+  });
 });

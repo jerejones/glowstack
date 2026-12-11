@@ -16,7 +16,6 @@
 // retired by the next delete of the path or by the path seen saved.
 
 import type { Outcome } from '../../api/http.ts';
-import { registerTravelDeletes } from '../../app/houseDiag.ts';
 
 /** One delete this screen sent and has no answer to yet. */
 interface Request {
@@ -35,7 +34,6 @@ const newest = new Map<string, number>(); // the newest request sent for each pa
 let present: ReadonlySet<string> | null = null; // the list as last read, never more
 let asked: ReadonlyMap<string, string> = new Map(); // id to name, of the newest unanswered request for each path
 let refusal: { n: number; id: string; text: string } | null = null;
-let decided = 0; // completions that have decided where the page goes: what a browser read waits on
 const tell = () => {
   const m = new Map<string, string>();
   for (const r of open) m.set(r.id, r.name);
@@ -99,14 +97,6 @@ export const deleting = {
       return out;
     });
   },
-  /** decided is how many completions have decided where the page goes, moved or not (window.glowstack's read). */
-  decided(): number {
-    return decided;
-  },
-  /** decide is told by a completion once it has decided. */
-  decide(): void {
-    decided++;
-  },
   /** reset is for tests. */
   reset(): void {
     next = 0;
@@ -117,5 +107,3 @@ export const deleting = {
     tell();
   },
 };
-
-registerTravelDeletes(() => deleting.decided());

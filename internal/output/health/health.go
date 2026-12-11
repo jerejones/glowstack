@@ -173,9 +173,6 @@ type Monitor struct {
 	status        map[string]*Status
 	cfgs          map[string]*Cfg // read since the last reboot; nil = read it next time
 	kick          chan struct{}
-	// asked are CheckNow's waiters for the next round to start: each is
-	// closed when that round is done.
-	asked []chan struct{}
 	// rounds are told when a round of checks is done, its results in
 	// Status, before that round's asks are answered (OnRound). inRound is
 	// set while Run is in a round, from before its checks until every
@@ -207,8 +204,7 @@ func (m *Monitor) kicker() chan struct{} {
 }
 
 // OnRound has fn told after every round of checks Run makes, with the
-// round's results in Status, before CheckNow's asks of that round are
-// answered: the UI API keeps each controller's last good figures there,
+// round's results in Status: the UI API keeps each controller's last good figures there,
 // so a check that answered has its figures kept whatever reads them later
 // (T-power). A watcher registered during a round is told at that round's
 // end; one registered between rounds is told at once of the last finished
@@ -228,24 +224,6 @@ func (m *Monitor) OnRound(fn func()) {
 	m.roundMu.Lock()
 	defer m.roundMu.Unlock()
 	fn()
-}
-
-// CheckNow asks Run for a round of checks at once, outside its schedule
-// (one at most waits: a second ask before it runs is the same round),
-// and returns a channel closed when a round begun after the ask is done,
-// its results in Status. The test servers' seam (cmd/glowstack, SIGUSR1
-// with --loopback): a controller stopped by the harness is found not
-// answering without the minute's wait.
-func (m *Monitor) CheckNow() <-chan struct{} {
-	done := make(chan struct{})
-	m.mu.Lock()
-	m.asked = append(m.asked, done)
-	m.mu.Unlock()
-	select {
-	case m.kicker() <- struct{}{}:
-	default:
-	}
-	return done
 }
 
 // SetTargets replaces the controllers to check, for a config reload.
@@ -286,11 +264,8 @@ func (m *Monitor) Run(ctx context.Context) error {
 	tick, stop := ticks(interval)
 	defer stop()
 	for {
-		// The asks made before this round are answered by it; one made during it, by the next (its kick waits).
 		m.roundMu.Lock()
 		m.mu.Lock()
-		asked := m.asked
-		m.asked = nil
 		m.inRound = true
 		m.mu.Unlock()
 		m.Check(ctx)
@@ -308,9 +283,6 @@ func (m *Monitor) Run(ctx context.Context) error {
 			fn()
 		}
 		m.roundMu.Unlock()
-		for _, a := range asked {
-			close(a)
-		}
 		if m.checked != nil {
 			m.checked()
 		}

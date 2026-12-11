@@ -54,7 +54,8 @@ try {
     let gs;
     if (!url) {
       if (!opt('bin') || !opt('ctl') || !opt('site')) usage();
-      gs = await startGlowstack(opt('site'), { bin: opt('bin') });
+      process.env.GLOWSTACK_BIN = opt('bin');
+      gs = await startGlowstack(opt('site'));
       url = gs.url;
       busy(url, opt('site'), opt('ctl'));
     }

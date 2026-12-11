@@ -53,7 +53,7 @@ export const WORDS = {
   itsSettings: 'Its settings',
   settingsOf: (name: string) => `Its settings, for ${name}: color, speed and the rest, tried on here`,
   untilATime: 'until a time',
-  houseClock: "Times here are on the house's clock, not this phone's.",
+  houseClock: "Times here are on the house's clock, not this device's.",
   untilATimeSays: 'Choose the time of day below.',
   untilTimeField: 'Until',
   untilThen: 'Keep it on until this time', // read at the first pass (FX1b, P41)

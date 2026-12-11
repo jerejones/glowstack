@@ -74,7 +74,7 @@ const SAY = {
   eyesUpSays: 'The whole screen is a dimmer for this look, to use while you look at the house.',
   eyesUpLabel: (name: string) => `Eyes up: the whole screen a dimmer for ${name}`,
   tryFirst: 'Try it on this screen first',
-  tryFirstSays: 'Changes stay on this phone until you put them on the house.',
+  tryFirstSays: 'Changes stay on this device until you put them on the house.',
   tryOpen: 'Put on or leave the try-on you have open first.',
   color: 'Color',
   travels: 'Travels',
@@ -173,7 +173,7 @@ function AdjustMenu({ look }: { look: HouseLook }) {
           if (a === 'try') {
             setError(null);
             // The look as it is now becomes this screen's try-on, an edit of the look on the house:
-            // what changes there stays on this phone until Put on (WP1's tryon.start with edit).
+            // what changes there stays on this device until Put on (WP1's tryon.start with edit).
             void act('tryon.start', { edit: id }).outcome.then((out) => {
               if (out.kind === 'done') navigate(pathTo('try'));
               else setError(outcomeWords(out));

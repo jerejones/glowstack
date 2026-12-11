@@ -39,7 +39,7 @@ import { lookGradient, Ribbon } from '../kit/Ribbon.tsx';
 import { Switch } from '../kit/Switch.tsx';
 import { useNow } from '../app/useNow.ts';
 import {
-  addDays, AUTOMATION, axisOf, barsOf, daysOf, headOf, layFlags, listOrder, marksOf, nameSpot, pinnedNow, pinOf, placeOn, rowsOf, SCHEDULE, statusOf, timeOf, timesOf, zoneNote, zoneOf, type Bar, type FlagOut, type Zone,
+  addDays, AUTOMATION, axisOf, barsOf, daysOf, headOf, layFlags, listOrder, marksOf, nameSpot, placeOn, rowsOf, SCHEDULE, statusOf, timeOf, timesOf, zoneNote, zoneOf, type Bar, type FlagOut, type Zone,
 } from './schedule.ts';
 import { TimedPanel, type Panel } from './TimedPanel.tsx';
 import { useFormSave } from './useFormSave.ts';
@@ -206,9 +206,6 @@ function Flags({ items, page }: { items: readonly FlagItem[]; page: number }) {
   );
 }
 
-/** The seam's fixed now (schedule.ts, Pin): set in the page by the end-to-end tests and the sweep before it loads. */
-const PIN = pinOf((globalThis as { __glowstackNow?: unknown }).__glowstackNow);
-
 /** A page's date as an address names it ("2026-11-10"), or null. */
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -267,9 +264,7 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
   if (!topic || !site) return <Shape kind="workshop" site={!site} />;
   const today = topic.night.date;
   const page = date ?? today;
-  // Now: the server's clock, or the test seam's fixed moment on the night shown (WP18b).
-  const pinned = PIN && night ? pinnedNow(PIN, night) : null;
-  const now = pinned ?? live;
+  const now = live;
   const isToday = !!night && now >= Date.parse(night.from) && now < Date.parse(night.to);
   const looks: readonly HouseLook[] = house?.looks ?? [];
   const from = night ? Date.parse(night.from) : 0;

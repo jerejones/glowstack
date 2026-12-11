@@ -567,7 +567,6 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
           if (to) navigate(to);
         } finally {
           off();
-          deleting.decide();
         }
       }
     });

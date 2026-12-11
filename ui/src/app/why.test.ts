@@ -4,8 +4,7 @@
 
 // What the light path and a place draw of the server's claim (why.ts; WP4
 // review 2, R1 and R2). That the words are the server's at each version is
-// claim.ts's (claim.test.ts) and the server's (internal/uiapi, the claims);
-// that the screens draw them is tryon.test.mjs's WP4 case.
+// claim.ts's (claim.test.ts) and the server's (internal/uiapi, the claims).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

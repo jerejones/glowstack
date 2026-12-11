@@ -2,9 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The card's swipe (swipe.ts; WP4 review 1, M1 and M2). The browser's part,
-// that a touch on the strip reaches the strip and pans the page as its
-// touch-action says, is tryon.test.mjs's WP4 case.
+// The card's swipe (swipe.ts; WP4 review 1, M1 and M2).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

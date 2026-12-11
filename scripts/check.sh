@@ -16,17 +16,16 @@
 #   last line that it is worth a look, never a failure: decision 23) and
 #   the chunk check (what loads only when used, which fails), and the
 #   architecture check (layers and import cycles). The repository-wide
-#   check adds the end-to-end helpers' unit tests, go vet and go test -race
-#   (python-wled included).
+#   check adds go vet and go test -race (python-wled included).
 #
 # The end-to-end tests (Playwright: ui/e2e, the smoke check included) run
 # only on request, before a cutover or a push, not on every change:
 #
 #   GLOWSTACK_E2E=1 scripts/check.sh
 #
-# For the inner loop, the smoke check runs on some routes alone:
+# For the inner loop, one spec runs alone:
 #
-#   SMOKE_ROUTES=looks,look/* PLAYWRIGHT=… node --test ui/e2e/smoke.test.mjs
+#   PLAYWRIGHT=… node --test ui/e2e/live.test.mjs
 #
 # Without the end-to-end tests asked for, the last line's first words are
 # "check.sh: passed the fast check"; with them, "check.sh: passed". With a
@@ -112,7 +111,6 @@ if "$ui_only"; then
   echo "check.sh: passed the UI check (headers, site data, lint, types, unit tests, production build, first load and architecture).${notes[*]:+ ${notes[*]}}"
   exit 0
 fi
-run "end-to-end helpers' unit tests" node --test ui/e2e/unit/*.test.mjs
 run 'go vet' go vet ./...
 have_pywled || { skipped+=('python-wled (no python with python-wled; see the top of this script)'); without+=('the python-wled tests'); }
 run 'go test -race' go test -race ./...

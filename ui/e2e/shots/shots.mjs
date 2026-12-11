@@ -6,17 +6,38 @@
 // rule 6: "Nothing else moved"). scripts/shots.sh drives this through
 // cli.mjs; see it for use.
 //
-// A set is a folder: one full-page PNG per route and width, at load.mjs's
-// four widths, 100% text, reduced motion, CSS animations stopped, the
-// page's clock fixed at SHOT_TIME and whatever is marked VOLATILE masked,
-// after measure.js's settling time; and shots.json, which lists them. Comparing
+// A set is a folder: one full-page PNG per route and width, at four widths,
+// 100% text, reduced motion, CSS animations stopped, the page's clock
+// fixed at SHOT_TIME and whatever is marked VOLATILE masked, once the page
+// is ready (harness.mjs, readyNow); and shots.json, which lists them. Comparing
 // two sets decodes both PNGs in the browser and counts the pixels that
 // differ, so a reviewer reads one table of what changed, with a picture of
 // each change, instead of 248 screenshots.
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { atRest, loadRoute, parallel, pool, WIDTHS } from '../load.mjs';
+import { waitReady } from '../harness.mjs';
+
+/** The widths every route is shot at: a phone, a tablet upright, a small laptop, a desk. */
+export const WIDTHS = [
+  { width: 390, height: 844, touch: true },
+  { width: 768, height: 1024, touch: true },
+  { width: 1024, height: 768, touch: false },
+  { width: 1440, height: 900, touch: false },
+];
+
+/** pool runs the jobs, n at a time, and resolves to their results in order. */
+async function pool(jobs, n) {
+  const out = [];
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, async () => {
+    while (i < jobs.length) {
+      const j = i++;
+      out[j] = await jobs[j]();
+    }
+  }));
+  return out;
+}
 
 /**
  * The page's clock in every shot: Date and its kin always say this time,
@@ -46,14 +67,13 @@ export function slug(route, mount = '/') {
   return (rel || 'index').replace(/[^\w.-]+/g, '_');
 }
 
-/** restState runs in the page: each part a page waits on before it is at rest (load.mjs, atRest), as it stands, for a shot that never got there. */
+/** restState runs in the page: each part readyNow waits on, as it stands, for a shot that never got there. */
 function restState() {
   return {
     fonts: document.fonts.status,
+    heading: document.querySelector('h1[data-heading]') !== null,
     gates: [...document.querySelectorAll('[data-gate]')].map((g) => g.getAttribute('data-live')),
-    house: document.querySelector('[data-house]')?.getAttribute('data-house') ?? null,
-    stats: window.glowstack?.house?.()?.stats?.() ?? null,
-    waits: window.glowstack?.notReady?.() ?? null, // what the app says it still waits for (app/ready.ts)
+    loading: [...document.querySelectorAll('[data-loading], [data-house="loading"]')].length,
   };
 }
 
@@ -70,12 +90,9 @@ export async function takeShots(browser, base, routes, out, { mount = '/', label
     const file = join(String(w.width), slug(route, mount) + '.png');
     const shot = { route, width: w.width, file };
     try {
-      // Loaded by loadRoute (the fixed now, the route's own commands answered, T-seed), once the page says it is
-      // ready (load.mjs, atRest); its clock is fixed, so not on its frames. The wait is Playwright's own: it only
-      // stops a page that never gets there (beside a whole step, the GPU at its peak, a shot took over 8 s).
-      const loaded = await loadRoute(page, base, route, { rest: (p) => p.waitForFunction(atRest, null, { polling: 50 }) });
-      // A page that never came to rest is no shot of the screen: it fails with what the wait said (K2d review 3, S2).
-      if (!loaded.rested) throw new Error(loaded.why ?? 'not at rest');
+      // A page that never gets ready is no shot of the screen: it fails with what the wait said.
+      await page.goto(base + route, { waitUntil: 'load' });
+      await waitReady(page, { timeout: 30_000 });
       mkdirSync(dirname(join(out, file)), { recursive: true });
       await page.screenshot({ path: join(out, file), fullPage: true, animations: 'disabled', caret: 'hide', mask: [page.locator(VOLATILE)], maskColor: '#808080' });
     } catch (e) {
@@ -86,7 +103,7 @@ export async function takeShots(browser, base, routes, out, { mount = '/', label
     await ctx.close();
     return shot;
   }));
-  const shots = await pool(jobs, parallel());
+  const shots = await pool(jobs, 8); // at most eight pages open at once (scripts/shots.sh)
   mkdirSync(out, { recursive: true });
   const gl = browser.gl ? { mode: browser.gl.mode, backend: browser.gl.backend, renderer: browser.gl.renderer, raster: browser.gl.raster, line: browser.gl.line } : null;
   writeFileSync(join(out, 'shots.json'), JSON.stringify({ label, browser: 'Chromium ' + browser.version(), gl, taken: new Date().toISOString(), shots }, null, 2));

@@ -27,7 +27,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -38,11 +37,9 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/calibrate"
-	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/ctl"
 	"github.com/jerejones/glowstack/internal/httpapi"
@@ -68,7 +65,6 @@ func main() {
 	wledBind := flag.String("wled-bind", "", `listen address for the zones' WLED devices instead of their configured ones: HOST:PORT puts the first on PORT, the next on PORT+1 (PORT 0: free ports); "off" for none`)
 	mdnsOn := flag.Bool("mdns", false, "advertise the zones' WLED devices over mDNS (_wled._tcp), for Home Assistant's discovery")
 	loopback := flag.Int("loopback", 0, "send controller i to 127.0.0.1:PORT+i (DDP and health checks), for cmd/fakewled")
-	clockAt := flag.String("clock-at", "", "a test server's clock, only with --loopback: it starts at this RFC 3339 instant and runs; a line \"clock <RFC 3339>\" on stdin moves it")
 	flag.Parse()
 	// Sending to real controllers takes over their lights, so it must be asked
 	// for explicitly. --loopback only reaches local fakes, so it defaults to all.
@@ -86,24 +82,6 @@ func main() {
 	}
 	var out *wire.Outputs
 	opts := app.Options{ConfigDir: *configDir, DataDir: *dataDir, FPS: *fps, Log: log, ReadOnly: *check}
-	// A test server's one clock (FX5c review 1, M1): what the app reads its
-	// time from (the schedule, Calibrate, the frames, the pong's wall), set
-	// by the test, only with --loopback; a deployed Glowstack never runs
-	// with --loopback, so never on the system's clock but its own.
-	var testClock *clock.Settable
-	if *clockAt != "" {
-		if *loopback <= 0 {
-			fmt.Fprintln(os.Stderr, "--clock-at is a test server's, only with --loopback")
-			exit(2)
-		}
-		at, err := time.Parse(time.RFC3339, *clockAt)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "--clock-at:", err)
-			exit(2)
-		}
-		testClock = clock.NewSettable(at)
-		opts.Clock = testClock
-	}
 	opts.Effects = httpapi.RegisterEffects
 	opts.NewSink = func(a *app.App) (output.Sink, error) {
 		if *check {
@@ -160,42 +138,6 @@ func main() {
 			}
 		}
 	}()
-	// SIGUSR1 checks the controllers now, only with --loopback: a test
-	// server sending to cmd/fakewled, whose harness stops a fake and asks
-	// rather than waiting for the minute's check (WP16 review 1, M5). A
-	// deployed Glowstack never runs with --loopback, and a signal comes
-	// only from this machine's same user, never from the network.
-	if *loopback > 0 && out != nil {
-		usr1 := make(chan os.Signal, 1)
-		signal.Notify(usr1, syscall.SIGUSR1)
-		go func() {
-			for range usr1 {
-				done := out.CheckNow()
-				go func() {
-					<-done
-					log.Info("controllers checked now, asked by a signal")
-				}()
-			}
-		}()
-	}
-	// The test's clock is moved by a line on stdin, "clock <RFC 3339>"
-	// (--clock-at, with --loopback only): its pending timers are armed again
-	// for the new time, and the line logged once it is.
-	if testClock != nil {
-		go func() {
-			in := bufio.NewScanner(os.Stdin)
-			for in.Scan() {
-				arg, ok := strings.CutPrefix(strings.TrimSpace(in.Text()), "clock ")
-				at, err := time.Parse(time.RFC3339, strings.TrimSpace(arg))
-				if !ok || err != nil {
-					log.Warn("the test clock's line was not read", "line", in.Text())
-					continue
-				}
-				testClock.Set(at)
-				log.Info("clock set", "at", at.Format(time.RFC3339))
-			}
-		}()
-	}
 	log.Info("running", "fps", a.Ticker.FPS())
 	if err := a.Run(ctx); err != nil {
 		log.Error("stopped", "err", err)

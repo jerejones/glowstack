@@ -32,8 +32,6 @@ export function factsOf(el: Element | null): FocusFacts | null {
     calibrate: el.tagName === 'CANVAS' && el.closest('[data-calibrate-locator]') !== null,
     // An open menu, popover or dialog: the innermost thing, which has its own keys.
     inMenu: el.closest('[role="menu"], [role="dialog"], [role="alertdialog"], dialog[open], [data-popover]') !== null,
-    // The stack's stops (D3a): a place's or zone's name, a look's row (chosen or not), a handle of the chosen bar.
-    stack: el.closest('[data-stack-names]') ? 'names' : el.hasAttribute('data-handle') ? 'handle' : el.hasAttribute('data-row') && el.closest('[data-stack]') ? (el.getAttribute('aria-current') === 'true' ? 'chosenRow' : 'row') : undefined,
   };
 }
 

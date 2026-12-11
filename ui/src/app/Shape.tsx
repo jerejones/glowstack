@@ -12,8 +12,7 @@
 // The picture of the house replaces it where a screen has one (picture,
 // app/HouseStage.tsx), and draws this outline itself while it loads.
 
-import { useLayoutEffect, type ReactNode } from 'react';
-import { shapeShown } from './ready.ts';
+import type { ReactNode } from 'react';
 import { SiteWait } from './SiteWait.tsx';
 import type { Shape as Kind } from './routes.ts';
 import styles from './Shape.module.css';
@@ -111,12 +110,9 @@ export function Shape({ kind, picture, still = false, site = false }: { kind: Ki
 }
 
 function Gray({ kind, picture, still }: { kind: Kind; picture: ReactNode; still: boolean }) {
-  // A loading shape counts itself while on screen, so nothing takes the screen for ready (ready.ts); a still one
-  // is a screen's own picture (Placeholder's), and does not.
-  useLayoutEffect(() => (still ? undefined : shapeShown()), [still]);
   const house = picture ?? <House />;
   return (
-    <div className={styles.shape} data-shape={kind} aria-hidden={picture ? undefined : true}>
+    <div className={styles.shape} data-shape={kind} data-loading={still ? undefined : ''} aria-hidden={picture ? undefined : true}>
       {kind === 'tonight' && (
         <>
           {house}
@@ -203,11 +199,9 @@ export function HouseLoading({ desk = false }: { desk?: boolean }) {
 
 /**
  * Waiting is a Suspense fallback that draws nothing (a sheet's frame, a
- * dialog, a button that comes a moment later) and still counts as loading
- * while shown, so the screen is not taken for ready (ready.ts; review 2,
- * R1). Every Suspense boundary's fallback is a Shape or this.
+ * dialog, a button that comes a moment later). Every Suspense boundary's
+ * fallback is a Shape or this.
  */
 export function Waiting() {
-  useLayoutEffect(() => shapeShown(), []);
   return null;
 }

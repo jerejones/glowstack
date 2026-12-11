@@ -734,31 +734,6 @@ export function layFlags(flags: readonly FlagIn[], page: number): FlagOut[] {
 }
 
 /**
- * A fixed "now" for the Schedule page, a test seam (WP18b): the end-to-end tests and the sweep set
- * window.__glowstackNow in the page before it loads, so what the page draws does not depend on when they run.
- * "from+60" is an hour after the page's noon; "sunset-20" twenty minutes before its sunset. Nothing a deployed page
- * is sent sets it, and a page with none reads the server's clock.
- */
-export interface Pin {
-  from: 'from' | 'sunset';
-  minutes: number;
-}
-
-/** pinOf reads the seam's value: "from+60", "sunset", "sunset-20"; anything else is no pin. */
-export function pinOf(raw: unknown): Pin | null {
-  if (typeof raw !== 'string') return null;
-  const m = /^(from|sunset)(?:([+-])(\d+))?$/.exec(raw.trim());
-  if (!m) return null;
-  return { from: m[1] as Pin['from'], minutes: m[3] ? Number(m[3]) * (m[2] === '-' ? -1 : 1) : 0 };
-}
-
-/** pinnedNow is the pin's moment on a night (null with no sunset for a sunset pin). */
-export function pinnedNow(pin: Pin, night: Pick<ScheduleNight, 'from' | 'sunset'>): number | null {
-  const base = pin.from === 'from' ? Date.parse(night.from) : night.sunset ? Date.parse(night.sunset) : NaN;
-  return Number.isNaN(base) ? null : base + pin.minutes * MINUTE;
-}
-
-/**
  * readClock reads a time of day as a person writes it (FX3c, WS65): "6:30 pm", "6pm", "6.30 p.m.", "18:30", "1830",
  * "6", "noon", "midnight". It gives the time as the server takes it ("18:30"), or null for what is not a time. A bare
  * hour, or one without am or pm, is the 24-hour clock's.

@@ -328,19 +328,6 @@ test('WP18b: the day’s flags never overlap and never leave the page, for any t
   assert.deepEqual(offer[1], { key: 'now', side: 'right', row: 0 });
 });
 
-test('WP18b: the test seam’s fixed now, read from its words', async () => {
-  const { pinOf, pinnedNow } = await import('./schedule.ts');
-  assert.deepEqual(pinOf('from+60'), { from: 'from', minutes: 60 });
-  assert.deepEqual(pinOf('sunset-20'), { from: 'sunset', minutes: -20 });
-  assert.deepEqual(pinOf('sunset'), { from: 'sunset', minutes: 0 });
-  assert.equal(pinOf('noon'), null);
-  assert.equal(pinOf(undefined), null);
-  const night = { from: '2026-11-10T12:00:00+01:00', sunset: '2026-11-10T16:50:00+01:00' };
-  assert.equal(pinnedNow({ from: 'from', minutes: 60 }, night), Date.parse('2026-11-10T13:00:00+01:00'));
-  assert.equal(pinnedNow({ from: 'sunset', minutes: -20 }, night), Date.parse('2026-11-10T16:30:00+01:00'));
-  assert.equal(pinnedNow({ from: 'sunset', minutes: 0 }, { from: night.from, sunset: null }), null);
-});
-
 // FX3c, WS42: every sentence about when a timed look runs, from one function of its start, the location (or none),
 // the server's check and the house's clock, read on the test's clock (a made-up afternoon at the fictional site).
 test('WS42: when a timed look runs, said one way, never a backward range, nothing about sunset with no location', () => {

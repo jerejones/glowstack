@@ -44,7 +44,6 @@ import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
 import { HouseCanvas } from './HouseCanvas.tsx';
 import { WORDS } from '../words.ts';
-import { addHouseDiag, type FrameNote } from './houseDiag.ts';
 import { accepts, createLoads, fromKey, LOAD_MS, loadKey, retryable, WHY_BARE, WHY_WORDS, type Outcome, type Token, type View, type Why } from './loads.ts';
 import type { Shell } from './routes.ts';
 import { HouseOutline, Waiting } from './Shape.tsx';
@@ -85,7 +84,7 @@ async function sceneInput(site: Site, fresh = false): Promise<SceneInput> {
 
 /** The mark beside each word of the key: the shape the house draws for it. */
 
-// The whole key's sheet, loaded when it is first opened (the phone's sheets are their own chunk: app/ready.ts).
+// The whole key's sheet, loaded when it is first opened (the phone's sheets are their own chunk).
 const KeySheet = later(() => import('../kit/Sheet.tsx').then((m) => m.Sheet), () => null);
 
 /**
@@ -400,7 +399,6 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
   const middles = useRef<{ strip: number; at: [number, number, number] }[]>([]);
   const geometry = useRef<Geometry | null>(null);
   const camera = useRef<SiteCamera | null>(null);
-  const sceneKind = useRef<'model' | 'none' | null>(null);
   const [renderer, setRenderer] = useState<Renderer>({ kind: 'pending' });
   const [view, setView] = useState<View<Site>>({ kind: 'loading' });
   // Try again (HS): each press is a newer load, asking afresh for what the last one waited on. asked is the attempt the
@@ -460,7 +458,6 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
         const h = houseRef.current;
         if (!h) throw new Error('No renderer to show it in.');
         h.commit(r.prepared);
-        sceneKind.current = r.scene;
         middles.current = middlesOf(r.geometry);
         geometry.current = r.geometry;
         camera.current = r.camera;
@@ -526,49 +523,6 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
     let alive = true;
     let house: House | null = null;
     const offs: (() => void)[] = [];
-    const log: FrameNote[] = [];
-    const picks: { strip: number | null; pixel: number; hold: boolean; shift: boolean }[] = [];
-    const offDiag = addHouseDiag({
-      view: showRef.current === 'view',
-      get state() {
-        return onScreen.current.kind;
-      },
-      get why() {
-        const v = onScreen.current;
-        return v.kind === 'fallback' ? WHY_WORDS[v.why] : null;
-      },
-      stats: () => house?.stats() ?? null,
-      marked: () => house?.marked() ?? null,
-      // Each strip's middle on the canvas, as the stage's stripPoints gives the keyboard's walk (FX7's reads click these).
-      stripPoints: () => {
-        const m = middles.current;
-        return (house?.project(m.map((x) => x.at)) ?? []).flatMap((p, i) => (p.visible ? [{ strip: (m[i] as (typeof m)[number]).strip, x: p.x, y: p.y }] : []));
-      },
-      looks: () => house?.looks() ?? [],
-      key: () => house?.key() ?? [],
-      frames: () => log.slice(),
-      picks: () => picks.slice(),
-      scene: () => sceneKind.current,
-      colorAt: (i) => house?.colorAt(i) ?? null,
-      project: (pts) => house?.project(pts) ?? [],
-      pick: (x, y) => house?.pick(x, y) ?? null,
-      home: (h) => setDiagHome(h),
-      covered: (c) => setDiagCovered(c),
-      moved: () => house?.moved ?? false,
-      fitted: () => house?.view() ?? null,
-      lights: (most = 400) => {
-        const g = geometry.current;
-        if (!g) return [];
-        const placedAt: [number, number, number][] = [];
-        for (let i = 0; i < g.count; i++) {
-          const p: [number, number, number] = [g.positions[i * 3] as number, g.positions[i * 3 + 1] as number, g.positions[i * 3 + 2] as number];
-          if (!p.some(Number.isNaN)) placedAt.push(p);
-        }
-        const step = Math.max(1, Math.ceil(placedAt.length / most));
-        return placedAt.filter((_, i) => i % step === 0 || i === placedAt.length - 1);
-      },
-    });
-    offs.push(offDiag);
     (async () => {
       let mod: typeof import('../house/house.ts');
       try {
@@ -679,10 +633,8 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
       });
       offs.push(
         h.on('pick', (e) => {
-          picks.push({ strip: e.strip, pixel: e.pixel, hold: e.hold, shift: e.shift });
           // A tap is its taker's alone (a travel's route adds the strip), so it chooses nothing else (decision 29).
           if (e.hold || taking.current === 0) pickRef.current?.(e);
-          if (picks.length > 32) picks.shift();
         }),
       );
       offs.push(
@@ -709,8 +661,6 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
             if (since > 500) tell();
             else if (later === null) later = setTimeout(tell, 500 - since);
           }
-          log.push({ seq: frame.seq, time: frame.time });
-          if (log.length > 128) log.shift();
         },
         asks.current,
       );
@@ -888,22 +838,17 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
   useEffect(() => {
     houseRef.current?.setSide(side);
   }, [side, renderer, view]);
-  // The screen's own view (HS2), kept by value, so a new array with the same box changes nothing. The diagnostics'
-  // home (houseDiag.ts) stands in for the prop, through this same effect, for the reads of it.
-  const [diagHome, setDiagHome] = useState<Home | null | undefined>(undefined);
-  const shownHome = diagHome !== undefined ? diagHome : home;
-  const homeKey = shownHome === null ? '' : JSON.stringify(shownHome);
+  // The screen's own view (HS2), kept by value, so a new array with the same box changes nothing.
+  const homeKey = home === null ? '' : JSON.stringify(home);
   useEffect(() => {
-    houseRef.current?.setHome(shownHome);
+    houseRef.current?.setHome(home);
   }, [homeKey, renderer, view]);
-  // What the screen draws over the picture (HS3), kept by value; the diagnostics' stands in for the prop as home's does.
-  const [diagCovered, setDiagCovered] = useState<Covered | null | undefined>(undefined);
-  const shownCovered = diagCovered !== undefined ? diagCovered : covered;
+  // What the screen draws over the picture (HS3), kept by value.
   // The four edges in one order, a missing edge 0 (HS3 review 1, M3): a cover written otherwise is the same value.
-  const shownCoveredKey = coveredKey(shownCovered);
+  const coverKey = coveredKey(covered);
   useEffect(() => {
-    houseRef.current?.setCovered(shownCovered);
-  }, [shownCoveredKey, renderer, view]);
+    houseRef.current?.setCovered(covered);
+  }, [coverKey, renderer, view]);
 
   // FX8: the model's layers this device draws (app/layers.ts), on every picture, as they change here or in another
   // window; a choice about a layer the model shown no longer has, or one the config now agrees with, is forgotten.

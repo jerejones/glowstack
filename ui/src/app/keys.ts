@@ -7,15 +7,14 @@
 // that means something screen-wide goes through keyFor and nothing else;
 // studio/useKeys.ts is the one dispatcher that reads it. Pure, so node
 // --test runs it (keys.test.ts), and the end-to-end tests drive the same
-// cells with real key events (the desk case in e2e/tryon.test.mjs).
+// cells with real key events (undo and redo in e2e/live.test.mjs).
 //
 // D2 creates it with Enter, Ctrl Enter, Ctrl Z, Escape and Space held.
 // D5 adds the house's walk (the
 // arrows, Enter choosing, Escape widening), Delete, and the audit: TABLE
 // is written out cell by cell, and a row or key without every cell is a
-// type error and fails keys.test.ts. D3a (WP9) adds the stack's stops
-// (its place names, a look's row, the chosen row, a bar's handle) and the
-// menu key; the show slices' cue add their rows the same way. FX7 adds Shift Enter (on the walked strip, a Shift click:
+// type error and fails keys.test.ts. D3a (WP9) adds the menu key; the show
+// slices' cue add their rows the same way. FX7 adds Shift Enter (on the walked strip, a Shift click:
 // added to what is chosen, or taken out). Where this table differs from the design doc's prose, the
 // table rules.
 //
@@ -35,10 +34,7 @@
 //   4. A key hint is shown only while the key does that from where the
 //      keyboard is. Space held shows what is on now only with the
 //      keyboard on the house or on no control (holdHint says when).
-//   5. Delete takes a look off only from that look's own row, and only
-//      once it is chosen (the keyboard on the chosen row): Up or Down
-//      moves the keyboard to another row without choosing it, and Delete
-//      there does nothing. Every other cell leaves Delete to the focused
+//   5. Delete never takes a look off: every cell leaves it to the focused
 //      control.
 //   6. Escape never changes the house: it closes the innermost thing, one
 //      step a press. Undo follows the keyboard (a text field's own undo
@@ -55,10 +51,6 @@ export type Where =
   | 'view' //   the picture of the house in a Workshop view (W2b): it chooses what to show and changes nothing
   | 'calibrate' // the picture of the house on Calibrate's page at a desk (W8): its arrows move the mark
   | 'menu' //   inside an open menu, list, popover or dialog
-  | 'names' //  a place's or a zone's name over the stack's columns (D3a): the stack's one Tab stop
-  | 'row' //    a look's row in the stack, not chosen (D3a)
-  | 'chosenRow' // the chosen row of the stack (D3a): its look's own row
-  | 'handle' // a handle at an end of the chosen row's bar (D3a): Left and Right are its own
   | 'none'; //  on no control (the page, a heading)
 
 /**
@@ -85,9 +77,6 @@ export type Action =
   | 'add' //      on the house, the strip the keyboard is on: a Shift click on it (FX7: added to what is chosen, or taken out)
   | 'widen' //    the chosen place one rung wider; past Everything, none (D5); a set of several, none (FX7)
   | 'endWalk' // the keyboard leaves the strip it was walking (D5)
-  | 'stackArrow' // in the stack (D3a): Left and Right along the names, Up and Down between them and the rows, Left and Right in the chosen row move the chosen place
-  | 'takeOff' //  the chosen row's look comes off the house (Delete on its own row; one step for Undo)
-  | 'rowMenu' // the row the keyboard is on is chosen and its menu opens, about the chosen place (the menu key, Shift F10)
   | 'keep' //   in a view, the strip the keyboard is on is kept: its card stays on it (W2b). It never widens
   | 'nudge'; //  on Calibrate's picture while it lights, the mark moves one light that way (W8): Left and Down toward light 1
 
@@ -135,14 +124,14 @@ const release: Cell = (c) => (c.holding ? 'holdEnd' : 'native');
 /**
  * TABLE is key by where the keyboard is: every cell states its result. A
  * cell left out is a type error here and a failing test (keys.test.ts,
- * "no empty cell"), so a row or column a later slice adds (D3a's stack
- * stops, the show editor's cue) must say what every key does there.
+ * "no empty cell"), so a row or column a later slice adds (the show
+ * editor's cue) must say what every key does there.
  */
 export const TABLE: Record<Where, Record<Key, Cell>> = {
   // Rule 1: a field's keys are its own, but for Escape (it cancels itself) and Ctrl Enter.
   text: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
   // Rule 2: a button's Enter and Space press it, a look in Looks included (Space tries it on, as Enter does).
-  // Delete takes nothing off here (rule 5: only from a look's own row).
+  // Delete takes nothing off (rule 5).
   button: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
   // A slider's arrows step it, and Shift and an arrow a brightness strip a tenth (its own, kit/units.ts's shiftStep: the
   // chosen row's strip at a desk, D3a); Enter has no other job there, so it is Put on's (after a drag the keyboard is there).
@@ -176,19 +165,6 @@ export const TABLE: Record<Where, Record<Key, Cell>> = {
   // An open menu, list, popover or dialog is the innermost thing: every key is its own, Ctrl Enter
   // too, and Space and Enter choose its item; Delete does nothing (D5, by platform habit).
   menu: { Enter: 'native', CtrlEnter: 'native', ShiftEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
-  // The stack's place names (D3a): one Tab stop, the arrows its own way along it and down to the rows. Enter and
-  // Space press the name (rule 2: it chooses that place); Delete and the menu key do nothing on a name.
-  names: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'stackArrow', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
-  // A look's row, the keyboard on it and the row not chosen: Enter and Space choose it (its button's own); Up and
-  // Down move along the rows; Left and Right do nothing; Delete does nothing (rule 5: not chosen); the menu key
-  // chooses it and opens its menu.
-  row: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'stackArrow', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'rowMenu' },
-  // The chosen row, the keyboard on it: Delete takes its look off (rule 5: its own row); Left and Right move the
-  // chosen place along its bar; the menu key opens its menu.
-  chosenRow: { Enter: 'native', CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, Delete: 'takeOff', Arrow: 'stackArrow', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'rowMenu' },
-  // A handle of the chosen row's bar: Left and Right move its end a column (its own); Enter has no other job there,
-  // so it is Put on's, as on a slider; the menu key opens the row's menu.
-  handle: { Enter: putOnKey, CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: 'native', SpaceUp: release, Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'rowMenu' },
   // On no control.
   none: { Enter: putOnKey, CtrlEnter: putOnKey, ShiftEnter: 'native', CtrlZ: 'undo', Redo: 'redo', Escape: escape, Space: hold, SpaceUp: release, Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
 };
@@ -215,7 +191,7 @@ export function escapeHint(where: Where, c: Context): boolean {
 }
 
 /** The places the keyboard can be and the keys, every one: the table's rows and columns, for its tests and its audit. */
-export const WHERES: readonly Where[] = ['text', 'button', 'value', 'house', 'view', 'calibrate', 'menu', 'names', 'row', 'chosenRow', 'handle', 'none'];
+export const WHERES: readonly Where[] = ['text', 'button', 'value', 'house', 'view', 'calibrate', 'menu', 'none'];
 export const KEYS: readonly Key[] = ['Enter', 'CtrlEnter', 'ShiftEnter', 'CtrlZ', 'Redo', 'Escape', 'Space', 'SpaceUp', 'Delete', 'Arrow', 'ShiftArrow', 'CtrlArrow', 'Menu'];
 
 /** The thing a DOM element is, for the dispatcher: what keyFor calls where. */
@@ -234,8 +210,6 @@ export interface FocusFacts {
   calibrate?: boolean;
   /** It is inside an open menu, list box, popover or dialog. */
   inMenu?: boolean;
-  /** Which of the stack's stops it is (D3a). */
-  stack?: 'names' | 'row' | 'chosenRow' | 'handle' | undefined;
 }
 
 const TEXT_TYPES = new Set(['text', 'search', 'number', 'email', 'url', 'tel', 'password', 'time', '']);
@@ -245,7 +219,6 @@ const BUTTON_ROLES = new Set(['button', 'link', 'switch', 'checkbox', 'radio', '
 export function whereOf(f: FocusFacts | null): Where {
   if (!f) return 'none';
   if (f.inMenu) return 'menu';
-  if (f.stack) return f.stack;
   if (f.contentEditable || f.tag === 'textarea' || f.tag === 'select') return 'text';
   if (f.tag === 'input') {
     const t = (f.type ?? '').toLowerCase();
@@ -377,8 +350,6 @@ export function showWhereOf(f: ShowFacts | null): ShowWhere {
       return f.part;
   }
   const w = whereOf(f);
-  // The studio's stack is not in the editor; were one of its stops focused, it is a button here (WP9's places).
-  if (w === 'names' || w === 'row' || w === 'chosenRow' || w === 'handle') return 'button';
   // The editor's pictures are never a Workshop view nor Calibrate's; a house is a house.
   if (w === 'view' || w === 'calibrate') return 'house';
   return w;

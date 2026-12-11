@@ -62,9 +62,7 @@ dd {
  * kbd and code), weights (700 for h5, th), colors (a link's blue, mark's
  * yellow, a placeholder's gray) and control surfaces (a gray button with a
  * white bevel, a field's gray box) are each outside them. A bare control
- * has no surface of its own until the controls kit gives it one.
- * ui/e2e/styles.test.mjs puts every element below on a page and checks what
- * it computes: type, text color, background and border. */
+ * has no surface of its own until the controls kit gives it one. */
 
 /* Headings and the size-changing elements take the size around them; a
  * heading takes a type style from type.module.css. */
