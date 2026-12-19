@@ -9,6 +9,7 @@ import type {
   CalibrationTopic, ControllerHealth, Dimmers, Health, House, HouseLook, Library, LibraryLook, LibraryShow, Mine,
   PlaceRef, Power, ScheduleTopic, SeeThrough, ShowView, Site, Strips, Topics, TimedLook, Where, WorkshopTopics,
 } from './model.ts';
+import { minus } from './ranges.ts';
 import type { DimmersReply, Health as WireHealth, HouseUpdate, Layer, LibShow, Preset, ScheduleState, State, TimedRun as WireRun } from './types.gen.ts';
 
 /** Everything the socket has sent, by topic, newest only. */
@@ -76,8 +77,9 @@ export function whereOf(site: Site | null, targets: readonly string[], except: r
     return (s?.spans ?? []) as [number, number][];
   };
   const t = targets.map(ref);
-  const spans = targets.flatMap(spansOf);
-  const lights = spans.reduce((n, [a, b]) => n + Math.abs(b - a) + 1, 0);
+  const ranges = (ids: readonly string[]) => ids.flatMap(spansOf).map(([a, b]): [number, number] => a <= b ? [a, b] : [b, a]);
+  const spans = minus(ranges(targets), ranges(except));
+  const lights = spans.reduce((n, [a, b]) => n + b - a + 1, 0);
   const words = t.map((r) => r.name).join(', ');
   const e = except.map(ref);
   return { targets: t, except: e, name: e.length > 0 ? `${words} except ${e.map((r) => r.name).join(', ')}` : words, spans, lights };

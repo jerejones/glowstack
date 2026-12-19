@@ -18,14 +18,15 @@
 // a light the person did not move an end over.
 
 import type { PlaceRef, Site, Where } from '../api/model.ts';
+import { minus, norm, type Range } from '../api/ranges.ts';
+
+export { minus, norm, type Range };
 
 /** A look's place: targets less except, by id (a place, a group, a zone's place, a strip's own). */
 export interface PlaceSet {
   targets: string[];
   except: string[];
 }
-
-export type Range = readonly [number, number];
 
 /** What the algebra needs of the site: each id's lights and name, and the columns (one division of the house). */
 export interface Lookup {
@@ -70,36 +71,7 @@ export function lookupOf(site: Pick<Site, 'places' | 'groups' | 'strips' | 'colu
   };
 }
 
-/** norm sorts and merges ranges (inclusive, of whole lights). */
-export function norm(rs: readonly Range[]): Range[] {
-  const s = [...rs].filter(([a, b]) => b >= a).sort((x, y) => x[0] - y[0]);
-  const out: [number, number][] = [];
-  for (const [a, b] of s) {
-    const last = out[out.length - 1];
-    if (last && a <= last[1] + 1) last[1] = Math.max(last[1], b);
-    else out.push([a, b]);
-  }
-  return out;
-}
-
 export const union = (a: readonly Range[], b: readonly Range[]): Range[] => norm([...a, ...b]);
-
-/** minus is the lights of a not in b. */
-export function minus(a: readonly Range[], b: readonly Range[]): Range[] {
-  const cut = norm(b);
-  const out: Range[] = [];
-  for (const [lo, hi] of norm(a)) {
-    let at = lo;
-    for (const [c0, c1] of cut) {
-      if (c1 < at || c0 > hi) continue;
-      if (c0 > at) out.push([at, c0 - 1]);
-      at = Math.max(at, c1 + 1);
-      if (at > hi) break;
-    }
-    if (at <= hi) out.push([at, hi]);
-  }
-  return out;
-}
 
 export const size = (a: readonly Range[]): number => norm(a).reduce((n, [lo, hi]) => n + hi - lo + 1, 0);
 export const sameLights = (a: readonly Range[], b: readonly Range[]): boolean => JSON.stringify(norm(a)) === JSON.stringify(norm(b));

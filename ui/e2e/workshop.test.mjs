@@ -30,7 +30,7 @@ describe('the Workshop', { skip: !pw && 'PLAYWRIGHT is not set' }, () => {
   before(async () => { browser = await chrome(pw); });
   after(() => browser?.close());
 
-  async function session(t, form, path) {
+  async function session(t, form, path, seed) {
     const gs = await startGlowstack(undefined, { fakes: true });
     let ctx;
     let errors = [];
@@ -42,6 +42,7 @@ describe('the Workshop', { skip: !pw && 'PLAYWRIGHT is not set' }, () => {
       assert.deepEqual(seen, [], 'no console or page errors');
     });
     ctx = await browser.newContext(form);
+    await seed?.(ctx, gs.url);
     const opened = await open(ctx, gs.url + path);
     errors = opened.errors;
     return { gs, page: opened.page };
@@ -130,6 +131,54 @@ describe('the Workshop', { skip: !pw && 'PLAYWRIGHT is not set' }, () => {
     await waitReady(page);
     await page.getByRole('link', { name: /^Lantern route/ }).waitFor();
     assert.equal(await page.getByRole('link', { name: /^From the cart gate/ }).count(), 0);
+  });
+
+  test('Schedule: enabling after the start offers the next run and leaves the house alone', async (t) => {
+    const { gs, page } = await session(t, DESK, '/workshop/schedule', async (ctx, url) => {
+      const entry = (await api(url, '/api/v1/schedule')).find((e) => e.id === 't3');
+      // Start well inside the past in the fictional site's zone, even on a clock change.
+      const hour = Number(new Date().toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit' }));
+      const at = hour >= 6 && hour < 18 ? '00:00' : '12:00';
+      await ctx.request.put(url + '/api/v1/schedule/t3', {
+        data: { ...entry, start: { at }, end: { for: '20 h' }, on: false }, failOnStatusCode: true,
+      });
+    });
+    const row = page.locator('[data-timed=t3]');
+    await row.getByText('Disabled').waitFor();
+    await row.getByRole('switch').click();
+    const status = row.locator('[data-status][data-at]', { hasText: 'Upcoming' });
+    const next = Date.parse(await status.getAttribute('data-at'));
+    const entry = (await api(gs.url, '/api/v1/schedule')).find((e) => e.id === 't3');
+    assert.equal(entry.on, true);
+    const hours = (next - Date.parse(entry.armed)) / 3600000;
+    assert.ok(hours >= 4 && hours <= 20, 'armed now, next start about 6 to 18 hours away');
+    assert.deepEqual((await api(gs.url, '/api/v1/layers')).layers, []);
+  });
+
+  test('Schedule: a running look with future starts off and a missed look with its reason', async (t) => {
+    const { page } = await session(t, DESK, '/workshop/schedule', async (ctx) => {
+      await ctx.routeWebSocket('**/api/v1/ws', (ws) => {
+        ws.connectToServer().onMessage((message) => {
+          if (typeof message !== 'string') return ws.send(message);
+          const topic = JSON.parse(message);
+          if (topic.type !== 'schedule') return ws.send(message);
+          const { entries, night } = topic.data;
+          entries.find((e) => e.id === 't3').on = true;
+          delete night.notes.t3;
+          const run = { date: night.date, start: night.from, end: night.to, runs: true };
+          night.runs = [
+            { ...run, timed: 't1', status: 'on', look: 'live-hearth' },
+            { ...run, timed: 't3', status: 'missed', why: 'The look was unavailable.' },
+          ];
+          ws.send(JSON.stringify(topic));
+        });
+      });
+    });
+    const running = page.locator('[data-timed=t1]');
+    await running.getByText('Running', { exact: true }).waitFor();
+    assert.equal(await running.getByRole('switch').getAttribute('aria-checked'), 'false');
+    await page.locator('[data-timed=t3]').getByText('Missed', { exact: true }).click();
+    await page.getByText('The look was unavailable.').waitFor();
   });
 
   test('Schedule: a timed look added, switched off, removed', async (t) => {

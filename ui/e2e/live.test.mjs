@@ -81,7 +81,7 @@ describe('looks on the house', { skip: !pw && 'PLAYWRIGHT is not set' }, () => {
     await assert.doesNotReject(first.and(page.locator('[aria-label^="Quiet blue"]')).waitFor());
     assert.equal((await layers(gs.url)).length, before + 1);
 
-    await page.getByRole('button', { name: /^Undo: add a layer/ }).click();
+    await page.getByRole('button', { name: /^Undo: put on layers/ }).click();
     await page.locator('[data-row]').first().and(page.locator(`[aria-label^="${NAME}"]`)).waitFor();
     await until(async () => (await layers(gs.url)).length === before, 'the look taken off');
 
@@ -90,6 +90,31 @@ describe('looks on the house', { skip: !pw && 'PLAYWRIGHT is not set' }, () => {
     await page.locator('[data-row]').first().and(page.locator('[aria-label^="Quiet blue"]')).waitFor();
     await pressUntil(page, 'Control+z', async () => (await layers(gs.url)).length === before);
     await page.locator('[data-row]').first().and(page.locator(`[aria-label^="${NAME}"]`)).waitFor();
+  });
+
+  for (const choice of ['Put on top', 'Put on, and take everything else off']) {
+    test(`Try On: ${choice}`, async (t) => {
+      const { gs, page } = await session(t, DESK, '/looks');
+      const before = (await layers(gs.url)).map((l) => l.id);
+      await page.getByRole('button', { name: /^Quiet blue/ }).click();
+      await page.getByRole('button', { name: 'More ways to put it on' }).click();
+      await page.getByRole('menuitem', { name: choice }).click();
+      await page.waitForURL((u) => u.pathname === '/');
+      await page.locator('[data-row][aria-label^="Quiet blue"]').waitFor();
+      const [top, ...rest] = await layers(gs.url);
+      assert.equal(top.preset, 'quiet-blue');
+      assert.deepEqual(rest.map((l) => l.id), choice === 'Put on top' ? before : []);
+    });
+  }
+
+  test('Take off here uncovers the look underneath and leaves the top look elsewhere', async (t) => {
+    const { gs, page } = await session(t, PHONE, '/place/porch-steps');
+    glowctl(gs.url, 'push', '--id', 'blue', 'everything', 'quiet-blue');
+    const take = page.getByRole('button', { name: 'Take Quiet blue off Porch steps' });
+    await take.click();
+    await take.waitFor({ state: 'detached', timeout: 5000 });
+    await page.locator('[data-looks] [data-look]').first().filter({ hasText: 'Hearth glow' }).waitFor();
+    assert.deepEqual((await layer(gs.url, 'blue')).except, ['porch-steps']);
   });
 
   test('Build your own: a raw pattern put on the house', async (t) => {

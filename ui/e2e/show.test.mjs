@@ -8,6 +8,7 @@
 // fictional site, with no output.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { parseFrame } from '../src/api/frames.ts';
 import { DESK, PHONE, chrome, open, playwright, startGlowstack, waitReady } from './harness.mjs';
 
 const pw = playwright();
@@ -84,6 +85,35 @@ describe('the show editor', { skip: !pw && 'PLAYWRIGHT is not set' }, () => {
   test('desk: an open show, a cue made longer, saved', async (t) => {
     const { gs, page } = await session(t, DESK, `/shows/${SHOW}`);
     await changeLength(page, gs, 'Night market, act 1: Lanterns up');
+  });
+
+  test('desk: rehearsal loops from the last cue to the first without changing the saved show', async (t) => {
+    const { gs, page } = await session(t, DESK, '/looks');
+    await page.request.put(gs.url + '/api/v1/shows/two-colors', {
+      data: { length: '4s', loop: false, cues: [
+        { name: 'red', effect: 'solid', for: '2s', params: { color: '#ff0000' } },
+        { name: 'blue', effect: 'solid', at: '2s', for: '2s', params: { color: '#0000ff' } },
+      ] }, failOnStatusCode: true,
+    });
+    const socket = page.waitForEvent('websocket');
+    await page.goto(gs.url + '/shows/two-colors');
+    await waitReady(page);
+    const ws = await socket;
+    const color = (channel) => ws.waitForEvent('framereceived', {
+      timeout: 10000,
+      predicate: ({ payload }) => {
+        if (typeof payload === 'string') return false;
+        const frame = parseFrame(Uint8Array.from(payload).buffer);
+        return frame?.own && !frame.paused && frame.rgb[channel] > 0 && frame.rgb[2 - channel] === 0;
+      },
+    });
+    await page.getByRole('button', { name: 'Rehearsal loops: off' }).click();
+    await page.getByRole('button', { name: 'Rehearsal loops: on' }).waitFor();
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await color(2); // Blue, in the second half.
+    await color(0); // Red again, with the playhead back in the first half.
+    await page.waitForFunction(() => Number(document.querySelector('[data-playhead]')?.ariaValueNow ?? NaN) < 2, null, { timeout: 2000 });
+    assert.equal((await show(gs.url, 'two-colors')).loop ?? false, false);
   });
 
   test('phone: an open show, a look added from the Looks tab, a cue made longer, saved', async (t) => {

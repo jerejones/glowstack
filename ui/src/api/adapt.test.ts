@@ -92,6 +92,13 @@ test("'all' is the whole house: its place, else every light", () => {
   assert.deepEqual(whereOf(none, ['all']), { targets: [{ id: 'all', name: 'Everything', listed: false }], except: [], name: 'Everything', spans: [[0, 19]], lights: 20 });
 });
 
+test('Take off here removes excluded lights from the place shown for a live layer', () => {
+  const site = { ...SITE, lights: 20 };
+  const look = houseLook(site, [], { ...layer('blue', 0, 'all'), except: ['eave'] });
+  assert.deepEqual(look.place.spans, [[0, 9]]);
+  assert.equal(look.place.lights, 10);
+});
+
 // Controller a's supply holds its lights at half; b's output 2 (its lights 15 to 19) at a quarter; c is expected off.
 const POWER_SITE = {
   ...SITE,
