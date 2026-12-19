@@ -227,7 +227,9 @@ WledBinding  = WledSlider '->' ParamPath [ WledCurve '(' ConstExpr ',' ConstExpr
 WledSlider   = 'sx' | 'ix' | 'c1' | 'c2' | 'c3' | 'o1' | 'o2' | 'o3'
              | 'pal' | 'col0' | 'col1' | 'col2' ;
 WledCurve    = 'linear' | 'exp' | 'log' ;
-ParamPath    = FIELD_NAME { '.' ( FIELD_NAME | INT_LIT ) } ;
+ParamPath    = ( FIELD_NAME | STRING_LIT ) { '.' ( FIELD_NAME | INT_LIT | STRING_LIT ) } ;
+(* STRING_LIT allows hyphenated or numeric-leading cue names like "solid-2".color or "1".2.color;
+   first segment forbids bare INT_LIT so 1.2 never lexes as FLOAT_LIT; glowfmt unquotes segments valid in their position *)
 ```
 
 > **`CoordsSpec`, `GapsSpec`, and `WledDecl` host semantics:**
@@ -360,7 +362,7 @@ CueClause    = 'on' ( IDENT | STRING_LIT )
              | 'reverse' ;
 ```
 
-*(Semantic check: each `CueClause` kind may appear at most once per `CueDecl`; all expressions inside `timeline` must be compile-time evaluable; expanded `CueName`s must be unique within the timeline, contain no `.`, and must not collide with show-level parameter names `length`, `loop`, `rate`, `background`, `overlay`, or `hold` — matching `effects.Show`. Note that `background` and `overlay` are runtime show-layer parameters rather than `config.Show` / `TimelineOpt` fields, and `via` intentionally rejects inline record blocks so the cue's trailing `[ RecordBlock ]` is strictly LL(2)-unambiguous.)*
+*(Semantic check: each `CueClause` kind may appear at most once per `CueDecl`; all expressions inside `timeline` must be compile-time evaluable; expanded `CueName`s must be unique within the timeline, contain no `.`, and must not collide with show-level parameter names `length`, `loop`, `rate`, `background`, `overlay`, or (when `hold: false`) `hold` — matching `effects.Show`. Note that `background` and `overlay` are runtime show-layer parameters rather than `config.Show` / `TimelineOpt` fields, and `via` intentionally rejects inline record blocks so the cue's trailing `[ RecordBlock ]` is strictly LL(2)-unambiguous.)*
 
 ### 3.8 Types
 
@@ -550,7 +552,7 @@ A `quantity_lit` carries a compile-time dimension vector `(L, T, A)` and pitch e
 | `hz`, `rpm` | `1`, `1/60` | `T: -1` | `0` |
 
 Each `/[n]unit` divisor divides the coefficient by `(n ?? 1) * factor(unit)` and subtracts its dimension vector and `px_pow`:
-- **In `ConstExpr` (`param` defaults, `wled` bounds, `timeline`/`act`/`cue`):** the compiler propagates `(L, T, A, px_pow)` algebraically through `+`, `-`, unary `-`, `*`, and `/` (so `-0.5m/s`, `2 * STEP`, and `(1.0 / 60.0) * 1m` retain their exact dimension) and verifies the final dimension matches the target parameter type (`L=1` for `length`, `L=1, T=-1` for `speed`, `T=1` for `duration`, `T=-1` for `rate`, `L=-1, T=-1` for `density`, `A=1` for `angle`). Both `param` defaults and `wled` curve `min`/`max` bounds emit Glowstack's canonical spaced raw strings (e.g. `0m/s` → `"0 m/s"`, `50/m/s` → `"50 /m/s"`, `2px` + `measure: physical` → `"2 px physical"`, `1px/8s` → `"1 px/8s"`), so `params.go` and `wled.go` resolve pitch-relative quantities against each layer's `render.Env.Pitch` and round-trip cleanly.
+- **In `ConstExpr` (`param` defaults, `wled` bounds, `timeline`/`act`/`cue`):** the compiler propagates `(L, T, A, px_pow)` algebraically through `+`, `-`, unary `-`, `*`, and `/` (so `-0.5m/s`, `2 * STEP`, and `(1.0 / 60.0) * 1m` retain their exact dimension) and verifies the final dimension matches the target parameter type (`L=1` for `length`, `L=1, T=-1` for `speed`, `T=1` for `duration`, `T=-1` for `rate`, `L=-1, T=-1` for `density`, `A=1` for `angle`). Declaring `measure: physical` on a `length` param or `TList` struct field sets `render.Param.Measure = render.MeasurePhysical` (so unsuffixed overrides and WLED writes inherit physical measure). Both `param` defaults and `wled` curve `min`/`max` bounds emit Glowstack's canonical spaced raw strings (e.g. `0m/s` → `"0 m/s"`, `50/m/s` → `"50 /m/s"`, `2px` → `"2 px"`, `1px/8s` → `"1 px/8s"`), so `render/params.go` and `wled.go` resolve pitch-relative quantities against each layer's `render.Env.Pitch` and round-trip cleanly.
 - **In runtime expressions:** a `quantity_lit` lowers to an `f64` value (`coeff * pow(ctx.pitch, px_pow)` when `px_pow != 0`, or compile-time constant `coeff` otherwise), so `1m + 2px` evaluates cleanly as `1.0 + 2.0 * ctx.pitch`. When an `L=1` quantity expression appears where a `length` value is expected (e.g. `draw_crisp(u, 0.5m, col)`, `Band(width: 0.5m)`), it coerces contextually to `length(meters, physical: <field measure or false>)`; explicit `length(meters [, physical])` handles computed lengths (e.g. `length(width.meters + 2px, physical: width.physical)`).
 
 *(API/YAML/UI inputs continue to be parsed by `internal/units`, which accepts `"50%"`, `"90°"`, `"1m30s"`, `"2 px physical"`, etc.)*
@@ -560,7 +562,7 @@ Each `/[n]unit` divisor divides the coefficient by `(n ?? 1) * factor(unit)` and
 - **Slice/array indexing & loops**: out-of-bounds reads return the zero value; out-of-bounds writes are ignored. Inclusive integer range loops (`for j in lo..=hi`) break when `j == hi` before incrementing (preventing `INT_MAX` wrap-around infinite loops), and collection loops (`for x in xs`) snapshot `len(xs)` at loop entry.
 - **Trap-free arithmetic & casts**:
   - Integer division/modulo by zero returns `0`.
-  - Float `%` (`f32`/`f64`) computes signed `fmod` (`x - trunc(x / y) * y`, returning `0.0` when `y == 0.0`, matching Go's `math.Mod`).
+  - Float `%` (`f32`/`f64`) computes exact IEEE signed `fmod` (returning `0.0` when `y == 0.0`, matching Go's `math.Mod` even for large finite inputs like `1e20 % 3`).
   - Signed overflow division `INT_MIN / -1` wraps to `INT_MIN` (`INT_MIN % -1` returns `0`).
   - Float → integer `as` casts compile to saturating truncation (`trunc_sat`: `NaN` → `0`, out-of-range clamps to target min/max; never traps).
   - Float `NaN`/`Inf` in output color is sanitized to `0.0` before compositing.
@@ -643,7 +645,7 @@ compose {
 
 - `use` binds a named child effect from `render.Registry` at registration time (circular `use` chains are rejected at registration, matching `effects.RegisterComposites`). `param effect base = "gradient";` exposes a runtime-selectable child effect whose own parameters lift dynamically under `base.*` (Phase 6). Both `use` aliases and `param effect` params have type `effect` and can be passed into reusable combinator functions (`fn strobe(child: effect, rate: rate)`).
 - **Declarative `compose { ... }` lowers directly to Glowstack's native `effects.Composite(id, name, parts)`** — zero Wasm overhead and 100% automatic parity with Go composites:
-  - Works seamlessly across mixed Go, Wasm, composite, and show children (including during Phase 3 migration and nested `PartAge`).
+  - Works seamlessly across mixed Go, Wasm, and composite children (including during Phase 3 migration and nested `PartAge`). Declarative `compose` rejects `Def.Show` children (use `timeline` cues to combine shows, preserving Glowstack's `RegisterComposites` → `RegisterShows` layering and lossless `stack.ShowCopy` closure pinning without embedding composites in `state.json`).
   - Supports optional per-part `on <area>` and `via <mapping>` (lowering via `Def.Extra` when present, zero cost when omitted).
   - Exact parity on parameter ordering (`<part>.blend`, `<part>.opacity`, then child parameters), `partSeed`, `Gaps.Func`, `CoordsFor`, `Def.Stateful` (OR of parts — so `glitter` stays stateless and cullable), and premultiplied accumulation.
   - Just like Go `effects.Composite`, a composite captures its child `*render.Def`s at registration time and is rebuilt when a child script is replaced in `Registry`.
@@ -738,7 +740,7 @@ Glowstack embeds a pure-Go compiler (`internal/glowscript`) that compiles `.glow
 
 - **Single-threaded render invariant:** `Effect.Render` is called single-threaded per compositor (neither `internal/render` nor `internal/engine` spawns render goroutines), so one `wazero` module instance per `Def.New()` needs no per-frame mutex.
 - **Explicit cleanup (`io.Closer`) at every instantiation site:** Wasm `Effect` wrappers implement `io.Closer` (releasing the `wazero` module instance and its linear memory). Cleanup runs at all sites that create or replace effects/engines:
-  1. `engine.Engine`: closes evicted layers, closes the previous `c.layer.Effect` on `build` error or when replaced (`c.layer.Effect != L.Effect`), and closes all cached layers on `Engine.Close()`.
+  1. `engine.Engine`: closes evicted layers, closes the previous `c.layer.Effect` on `build` error or when `build` did not reuse it (`!reused`, based on `Def` identity — never comparing `render.Effect` interfaces with `!=`, which panics on uncomparable `render.Func`), and closes all cached layers on `Engine.Close()`.
   2. `effects.Composite` and `effects.Show`: forward `Close()` to their child effects.
   3. `strip.drawStrip` ([strip.go:283](/home/jere/personal/leds/glowstack/internal/strip/strip.go:283)): `defer` `Close()` on each transient `eff := def.New()`.
   4. `uiapi.tryDraw` ([tryfeed.go:315](/home/jere/personal/leds/glowstack/internal/uiapi/tryfeed.go:315)): close `d.eng` when replaced (`d.gen != v.Gen`) and `defer` close when `tryDraw.run` exits.
@@ -750,8 +752,8 @@ Glowstack embeds a pure-Go compiler (`internal/glowscript`) that compiles `.glow
 ### 7.2 Linear Memory Layout (Single-Call-Per-Frame ABI)
 
 **Concrete Wasm 1.0 linear-memory region ordering & growth protocol:**
-- **Stateless scripts:** `[Static | Params | Frame I/O | Scratch]` packed sequentially from `0`.
-- **Stateful scripts:** `[Static + State slots | Params slab (1 Wasm page = 64 KiB initial; rare overflow re-layouts & triggers gs_init) | Persistent arena (frozen after gs_init) | Frame I/O (at persist_end) | Scratch arena (at io_end)]`.
+- **Stateless scripts:** `[Static (FrameHeader + fixed travels/ways tables) | Params | Frame I/O arrays | Scratch]` packed sequentially from `0`.
+- **Stateful scripts:** `[Static (FrameHeader + Strip + fixed travels/ways tables + State slots) | Params slab (1 Wasm page = 64 KiB initial; rare overflow re-layouts & triggers gs_init) | Persistent arena (frozen after gs_init) | Frame I/O arrays (at align8(persist_end)) | Scratch arena (at io_end)]`. Staging `FrameHeader`, `Strip`, and the compile-time-sized `travels`/`ways` tables at fixed `Static` offsets ensures `gs_init` can safely read them while growing the persistent arena across Wasm page boundaries.
 - Exported `gs_ensure_mem(bytes: i32) -> i32` grows Wasm linear memory (up to the layer's memory cap) before the Go host calls `Memory.Write` into `Params` or `Frame I/O`, and exported base-offset globals tell the host where to write.
 
 Exported Wasm functions:
@@ -759,12 +761,13 @@ Exported Wasm functions:
 - `gs_init(frame_ptr: i32, strip_ptr: i32) -> i32` — called on creation, `Reset()`, geometry change, or edit of any parameter transitively read by `fn init` (resets the **persistent arena** and re-applies all `state` default/zero initializers before executing `fn init`, without touching the params region). Returns status (`0 = ok`, `1 = fuel_exhausted`, `2 = oom`); non-zero latches `init_failed` until inputs or `Reset()` change.
 - `gs_render(frame_ptr: i32, n: i32) -> i32` — called once per frame (`n = len(ctx.Pixels)`). Resets the **scratch arena** on exit (and per pixel iteration inside `fn pixel` loops).
 
-**Frame header (`FrameHeader`, 8-byte aligned, written in the Frame I/O region):**
+**Frame header (`FrameHeader`, 8-byte aligned, at a fixed `Static` offset):**
 - `t, layer_t, dt, pitch: f64`
 - `lap, frame, seed: u64`
 - `n, full_count: i32` (`n == len(ctx.Pixels)` exposed as `ctx.len`; `full_count == ctx.Count` exposed as `ctx.count`)
 - `smooth, has_xy, has_spill: i32`
-- Base offsets (0 when absent): `u_ptr`, `x_ptr`, `y_ptr`, `z_ptr`, `dl_ptr`, `stretch_ptr`, `spill_ptr`, `index_ptr` (full-target ranks `ctx.Index`), `id_ptr` (global pixel IDs `ctx.Pixels`), `out_ptr`, `travels_ptr` (`[num_moving_params]{ at_t: f64, at_age: f64 }` — 16 bytes/param, precomputing both `Values.Travel(p, ctx.T, ctx.LayerT)` and `Values.Travel(p, ctx.LayerT, ctx.LayerT)` so `spatial-field` makes 0 per-pixel host calls), `ways_ptr` (`[num_moving_params]{ dir: f64, weight: f64, anchored: i32, _pad: i32 }` — 24-byte aligned stride, precomputed `Values.Way(p, ctx.LayerT, ctx.Lap)`), plus opt-in pointers (`0` when unused): `under_ptr` (`below(i)`), `topo_ptr` (`p.run`/`run_info`), `grid_ptr` (2D/3D spatial grid), `wall_ptr` (`ctx.wall`), `audio_ptr` (`ctx.audio`), and `extra_ptr` (`p.u_in`/`p.in_area`).
+- `min_stretch, max_footprint: f32` (used by sorted-`u` 1D drawing bounds)
+- Base offsets (0 when absent): `u_ptr`, `u_order_ptr` (cached ascending-`u` pixel index permutation `[n]i32` for scripts using 1D drawing when `u` is reversed or remapped; `0` when `u` is already ascending), `x_ptr`, `y_ptr`, `z_ptr`, `dl_ptr`, `stretch_ptr`, `spill_ptr`, `index_ptr` (full-target ranks `ctx.Index`), `id_ptr` (global pixel IDs `ctx.Pixels`), `out_ptr`, `travels_ptr` (`[num_moving_params]{ at_t: f64, at_age: f64 }` in `Static` — 16 bytes/param, populated before `gs_init`/`gs_render` so both `fn init` and `spatial-field` make 0 per-pixel host calls), `ways_ptr` (`[num_moving_params]{ dir: f64, weight: f64, anchored: i32, _pad: i32 }` in `Static` — 24-byte aligned stride, populated before `gs_init`/`gs_render`), plus opt-in pointers (`0` when unused): `under_ptr` (`below(i)`), `topo_ptr` (`p.run`/`run_info`), `grid_ptr` (2D/3D spatial grid), `wall_ptr` (`ctx.wall`), `audio_ptr` (`ctx.audio`), and `extra_ptr` (`p.u_in`/`p.in_area`).
 
 **Per-pixel arrays** (matching `render.Context` precision directly to minimize copy overhead):
 - `u, x, y, z, dl, stretch, spill`: `[n]f32` (4 bytes/px each; copied only when declared/used)
@@ -818,7 +821,7 @@ Pure declarative `timeline` scripts and `config.Show` form a **lossless 1-to-1 m
 ### 8.2 Drafts, Undo, Commands & Atomic Storage
 
 - **All existing editor commands stay unchanged:** `show.cue.add/change/move/remove`, `show.act.*`, `show.set`, `show.undo/redo`, `show.discard`, `show.save`, `show.delete`, `show.restore`, `rehearse`, and `show.put_on` continue to operate on the server's per-session draft `config.Show` model with exact undo/redo and `base`/`expect` concurrency guards (`changed` / `shows_changed`).
-- **Single atomic commit point through `internal/storage`:** To satisfy `internal/archcheck`'s `TestStorageWritesThroughStore` (and work with `storage.Memory` in tests), Phase 4 extends `storage.Store` (`Dir` and `Memory`) to support content-addressed blobs under `/data/scripts/` and fsyncing `/data/scripts/` before manifest commit. On `show.save` (including closure saves via `ShowChange.More`), each modified `.glow` script is formatted with `glowfmt` and written via `storage.Store` to `/data/scripts/<sha>.glow` first; then `scripts.meta.json` (`id → { file, sha256, original_sha256 }`) is committed in a **single atomic rename** under lock order **`LockData` → `app.showMu`** (matching `internal/app/kept.go:29-32`). Orphan `.glow` blobs are pruned only on startup (never immediately on `show.delete`, so `show.delete` stays a single atomic rename and `show.undo` can still restore comments/aliases).
+- **Single atomic commit point through `internal/storage`:** To satisfy `internal/archcheck`'s `TestStorageWritesThroughStore` (and work with `storage.Memory` in tests), Phase 4 extends `storage.Store` (`Dir` and `Memory`) to support content-addressed blobs under `/data/scripts/` and fsyncing `/data/scripts/` before manifest commit. On `show.save` (including closure saves via `ShowChange.More`), each modified `.glow` script is formatted with `glowfmt` and written via `storage.Store` to `/data/scripts/<sha>.glow` first; then `scripts.meta.json` (`id → { file, sha256, original_sha256 }`) is committed in a **single atomic rename** under lock order **`LockData` → `app.showMu`** (matching `internal/app/kept.go:29-32`). Orphan `.glow` blobs are pruned only on startup (never immediately on `show.delete`, so `show.delete` stays a single atomic rename and persisted `undo` can still restore comments/aliases).
   - `show.delete`: removes the user-created show's entry from `scripts.meta.json`.
   - `show.restore`: removes the `/data/scripts/` override entry from `scripts.meta.json` so the embedded or `/config/scripts/` show takes effect again.
   - **Phase 4 migration & rollback safety:** On Phase 4 startup, if `/data/shows.saved.yaml` exists and `scripts.meta.json` does not, Glowstack migrates saved shows once into `/data/scripts/` + `scripts.meta.json` (preserving `app.ShowHash` for `original_sha256` against `presets.yaml`, leaving `shows.saved.yaml` untouched on disk so an older binary can still roll back cleanly; once `scripts.meta.json` exists, Glowstack reads `scripts.meta.json` exclusively).
@@ -831,9 +834,10 @@ Because `effects.Show` today passes wall-clock `ctx.Dt` straight to cues (which 
 1. For each cue `k` with `c.Effect.Stateful == true`, `effects.Show` tracks `active bool`, `lastLap uint64`, and `lastT float64` (the actual simulated cue cursor `simT` reached at the end of the previous render call). When a cue becomes inactive (`op <= 0`), `active` clears to `false`.
 2. Each frame a stateful cue is active (`op > 0`, target `childT = t - tm.at`):
    - **Reset triggers:** call `Reset()` (via `render.Resetter`) **only** when the cue enters after being inactive (`!active`), `child.Lap != lastLap`, or `childT < lastT - 1e-4` (backward seek; tiny `[-1e-4, 0)` Unix-epoch / re-anchor float jitter clamps to `childDt = 0` without resetting). Never reset on a forward step or frame stall.
-   - **Paused / zero-rate (`childDt == 0`):** step once with `child.Dt = 0` and no reset.
-   - **Normal & budgeted forward sub-stepping (`childDt > 0`):** advance `simT` from `startT` (`0` after a reset, or `lastT` otherwise) toward `childT` in sub-steps of at most `1/40s` (`0.025s`), passing `child.T = simT`, `child.LayerT = simT`, `child.Dt = stepDt` on each step. If a single jump exceeds the warmup window (**10 s**), clamp `startT = max(startT, childT - 10s)`. To guarantee seeks and high `rate` never stall the 40 fps loop (while remaining deterministic in unit tests), synchronous catch-up decrements a **shared deterministic sub-step budget** (e.g. **160 steps/frame** shared across nested shows via an unexported `package effects` helper or `*int` counter on `render.Context`, optionally paired with a host deadline callback set outside `internal/effects`). At the end of the frame, `lastT` is saved as the actual `simT` reached (not `childT`), so any remaining catch-up completes cleanly on subsequent frames — even while a rehearsal is paused.
-3. **Nested shows:** `effects.Show.Reset()` clears its own per-cue `active`/`lastLap`/`lastT` tracking before forwarding `Reset()` to its child effects, and nested shows share the outer show's per-frame step budget (preventing quadratic $N \times N$ catch-up storms).
+   - **Nested `effects.Show` cues (container pass-through):** a nested show is a clock/dispatcher rather than a leaf simulation, so the outer show does **not** sub-step it or spend a budget unit on container dispatch. Instead, it invokes the nested show **once** directly at `child.T = child.LayerT = childT` (passing the cue's full sub-budget quota, including when paused if the nested show still reports pending descendant catch-up) and records `lastT = childT`; the nested show spends the quota advancing its own stateful leaf/composite cues.
+   - **Leaf/composite stateful cues — paused / zero-rate (`childDt == 0`) or `quota == 0`:** render once with `child.Dt = 0` at `simT` and no reset (keeping the cue visible at its last simulated state).
+   - **Leaf/composite stateful cues — normal & budgeted forward sub-stepping (`childDt > 0`):** advance `simT` from `startT` (`0` after a reset, or `lastT` otherwise) toward `childT` in sub-steps of at most `1/40s` (`0.025s`), passing `child.T = simT`, `child.LayerT = simT`, `child.Dt = stepDt` on each step. If a single jump exceeds the warmup window (**10 s**), clamp `startT = max(startT, childT - 10s)`. To guarantee seeks and high `rate` never stall the 40 fps loop (while remaining deterministic in unit tests), synchronous catch-up decrements a **shared layer-level deterministic sub-step budget** (**160 steps/frame** on `render.Context.CatchupBudget`, fairly distributed with rotating cursor across active cues). At the end of the frame, `lastT` is saved as the actual `simT` reached (not `childT`), so any remaining catch-up completes cleanly on subsequent frames — even while a rehearsal is paused.
+3. **Nested shows reset:** `effects.Show.Reset()` clears its own per-cue `active`/`lastLap`/`lastT` tracking before forwarding `Reset()` to its child effects, and nested shows share the outer layer's per-frame step budget (preventing quadratic $N \times N$ catch-up storms).
 4. `uiapi/rehearse.go` continues to just move `clock.Preview` on seek — `effects.Show` handles re-init and budgeted catch-up automatically for every stateful cue (including `bulbs.glow` in Phase 3!).
 
 *(Note: when a show contains any stateful cue such as `bulbs`, `effects.Show` sets `Def.Stateful = true` as it already does at `show.go:171`, disabling partial-pixel culling for that show layer so stateful cues always see their full target.)*
@@ -1035,9 +1039,11 @@ fn init(ctx: Frame, strip: Strip) {
     sockets = shuffled_bags(n, colors, s, anti_clump: true);
   } else {
     sockets = array(n, #000000);
-    var m = max(1, len(colors));
-    for k in 0..n {
-      sockets[k] = colors[k % m];
+    var m = len(colors);
+    if m > 0 {
+      for k in 0..n {
+        sockets[k] = colors[k % m];
+      }
     }
   }
   busy = array(n, false);
@@ -1065,7 +1071,7 @@ fn twinkle_level(ctx: Frame, k: i32) -> f64 {
   var br = (1.0 - 0.48 * twinkle) + (0.55 * w1 + 0.45 * w2) * (0.36 * twinkle);
 
   var shifted = ctx.t + unit(hash(s, ku, 303)) * 2.8;
-  var win = floor(shifted / 2.8) as u64;
+  var win = (floor(shifted / 2.8) as i64) as u64;
   if unit(hash(s, ku, win, 404)) < 0.8 * twinkle {
     var dt_win = (shifted - (win as f64) * 2.8) - unit(hash(s, ku, win, 505)) * 2.5;
     if dt_win >= 0.0 && dt_win <= 0.3 {
@@ -1360,7 +1366,7 @@ Mirroring `internal/app/shows.go`:
 2. **Site config scripts** (`/config/scripts/*.glow`, read-only): site-specific custom effects and shows.
 3. **App-saved scripts** (`/data/scripts/<sha>.glow` + `scripts.meta.json`): live edits and forks created in the UI; overrides embedded/config scripts of the same ID while recording the original SHA-256 hash so the UI shows `"edited"` / `"revert"` / `"upstream updated"`. Writes commit atomically via a single rename of `scripts.meta.json` (§8.2).
 4. **Layer pinning**:
-   - **Shows**: active layers continue to pin `stack.ShowCopy` in `state.json`, surviving edits, saves, reloads, and restarts without changing what is playing on the house.
+   - **Shows**: active layers continue to pin `stack.ShowCopy` (the show's timeline closure `[]config.Show`) in `state.json`, so editing, saving, reloading, or restarting never mutates the pinned timeline structure or parameters playing on the house. Referenced leaf effects and composites resolve from the current `render.Registry` (matching how Go effects and composites behave across reloads/restarts today).
    - **Non-show effects & composites**: `Registry.Replace` updates the registry in place (preserving WLED FX IDs) while leaving already-built layers on their previous `Def` in memory; non-show layers pick up the saved script on cache rebuild or restart (matching Go effects and composites today).
 
 ### 11.2 Phased Implementation Roadmap
@@ -1376,14 +1382,14 @@ Mirroring `internal/app/shows.go`:
    - Add explicit `render.Def.Show bool` (replacing `d.Extra != nil` checks across catalog/UI/describe/thumbs), `Geometry.Gen uint64`, and optional `io.Closer` cleanup across `engine.Engine`, `effects.Composite`, `effects.Show`, `strip.drawStrip`, `uiapi.tryDraw`, and frame-loop `App.Engine` retirement (plus verify `build(full=false)` never instantiates).
    - Add optional `render.Resetter` and update `effects.Show` to own stateful-cue `dt`, reset only on re-entry/lap/backward seek (`< lastT - 1e-4`), and perform deterministic budgeted forward sub-stepping (§8.3) — ready before `bulbs.glow` lands in Phase 3.
 3. **Phase 3 — Conformance Port of All 10 Built-in Effects + `glitter`:**
-   - Add `.glow` to `scripts/check-license-headers.sh` and `scripts/check-no-site-data.sh`.
-   - Port `solid`, `breathe`, `gradient`, `noise`, `sparkle`, `chase`, `bands`, `burst` (using stateless `fn frame`), `spatial-field`, `bulbs`, and `glitter` to embedded `.glow` scripts.
+   - Add `.glow` to `scripts/check-license-headers.sh` and add `.glow` fixtures to `TestCheckScripts` (covering `check-no-site-data.sh`).
+   - Port `solid`, `breathe`, `gradient`, `noise`, `sparkle`, `chase`, `bands`, `burst` (using stateless `fn frame`), `spatial-field`, `bulbs`, and `glitter` to embedded `.glow` scripts; move the replaced Go leaf implementations + `Glitter()` into a test-only differential oracle (`ref_test.go`).
    - Verify Go effect, show rehearsal, and WLED tests pass (within ≤ 1 LSB quantized tolerance on stateless ports; dedicated behavioral suite for stateful `bulbs.glow` covering all 14 parameters including `order`, `swap_style`, and `.halo`).
 4. **Phase 4 — `timeline` Lowering & `ShowEditor` Integration:**
    - Extend `internal/storage` (`Dir` and `Memory`) for content-addressed `/data/scripts/` blobs + atomic `scripts.meta.json` commits (satisfying `TestStorageWritesThroughStore`), with one-shot startup migration of `/data/shows.saved.yaml`.
    - Lower pure declarative `timeline`/`act`/`cue` directly to canonical `config.Show` / `effects.ShowSpec` (§8.1), keeping all `ShowEditor` commands (`show.*`, `rehearse`), drafts, undo, `ShowCopy` pinning, and atomic `scripts.meta.json` commits intact; add code-editor tab with `glowfmt` format-on-save.
-5. **Phase 5 — Retire Legacy Go Effects & Core Language Extensions:**
-   - Remove duplicate Go effect implementations (keeping `internal/calibrate/effect.go`, `effects.Composite`, and `effects.Show` in Go), keeping YAML `presets.yaml` / `shows` read compatibility or one-shot migration to `.glow`.
+5. **Phase 5 — Core Language Extensions & Legacy Cleanup:**
+   - Remove any remaining Phase 3–4 compatibility scaffolding (keeping `internal/calibrate/effect.go`, `effects.Composite`, and `effects.Show` in Go, and YAML `presets.yaml` / `shows` read compatibility).
    - Enable low-friction core upgrades: `pixel` coord (`CoordPixel`), configurable `meta.fuel`/`meta.memory` ceilings, `Def.Extra` `area`/`mapping` queries in leaf effects (`p.u_in`/`p.in_area`) and `compose` (`on`/`via`), opt-in dynamic `array(..., cap: N)` + `push`/`pop`/`swap_remove`/`clear_list`, compound `GapsSpec` predicates lowering to `render.Gaps{Func: ...}`, and function-reference / `effect`-arg combinators.
 6. **Phase 6 — 2D/3D Rendering, Assets, Text, Topology, Post-Processing & Dynamic Composites:**
    - Compositor `reads_below: true` (`below(i)`) and cross-layer `bus_read`/`bus_write`.
