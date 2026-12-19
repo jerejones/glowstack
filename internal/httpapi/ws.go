@@ -30,13 +30,14 @@ package httpapi
 //	{"type": "preview", "mode": "house"}  the house's frames (the default)
 //	{"type": "preview", "mode": "tryon", "layers": [...], "hide": [...]}
 //	{"type": "preview", "mode": "show", "show": id, "spec": {...},
-//	 "at": seconds, "paused": bool, "speed": 1}
+//	 "at": showSeconds, "paused": bool, "speed": 1, "loop": bool}
 //
 // A try-on draws the given layers (POST /layers bodies, top first) over
 // the house's layers, less those in hide. A show preview plays one show
 // alone, the saved show or the client's draft of it (spec), on its own
-// clock. Neither changes the house, and both end when the connection
-// does: the client owns its drafts and sends them again on reconnect.
+// clock. Omitting loop uses the show's own setting. Neither changes the
+// house. Both end when the connection does, and the client sends its
+// drafts again on reconnect.
 // A try-on layer's id keeps its seed and phase while others come and go.
 // Problems with a preview come back as {"type": "error", "error": ...}.
 // The server sends {"type": "ping"} every few seconds, so a client can
@@ -258,6 +259,7 @@ type ClientMessage struct {
 	At     float64           `json:"at"`
 	Paused bool              `json:"paused"`
 	Speed  *float64          `json:"speed"`
+	Loop   *bool             `json:"loop,omitempty"`
 }
 
 func (api *API) ws(w http.ResponseWriter, r *http.Request) {
@@ -535,7 +537,9 @@ func (api *API) newPreview(was *preview, m ClientMessage) (*preview, error) {
 		cp := &stack.ShowCopy{Effect: m.Show, Version: effects.ClosureVersion(closure), Shows: closure}
 		p := &preview{mode: m.Mode}
 		var origin time.Time
-		if was != nil && was.mode == m.Mode && was.show.Effect == m.Show {
+		same := was != nil && was.mode == m.Mode && was.show.Effect == m.Show
+		if same {
+			p.seq, p.prev = was.seq, was.prev
 			p.clock, origin = was.clock, was.show.Created
 			p.eng, p.comp, p.buf, p.gen = was.eng, was.comp, was.buf, was.gen
 		} else {
@@ -544,20 +548,31 @@ func (api *API) newPreview(was *preview, m ClientMessage) (*preview, error) {
 		}
 		p.show = stack.Layer{ID: "show", Owner: stack.OwnerScreen, Target: layout.AreaAll, Effect: m.Show, Show: cp,
 			Params: map[string]any{"fade_in": "0s", "fade_out": "0s"}, Seed: 1, Created: origin, Updated: origin}
-		if err := v.Engine.Check(&p.show); err != nil {
+		if m.Loop != nil {
+			p.show.Params["loop"] = *m.Loop
+		}
+		layer, err := v.Engine.Inspect(&p.show)
+		if err != nil {
 			return nil, fmt.Errorf("show %q can't be drawn: %v", m.Show, err)
 		}
-		if was != nil && was.mode == m.Mode && was.show.Effect == m.Show {
+		p.clock.Pause()
+		now := p.clock.Now()
+		if same {
+			p.show.Revision = was.show.Revision + 1
 			p.show.Phase = was.show.Phase
-			v.Engine.Rephase(was.show, &p.show, p.clock.Now())
+			v.Engine.Rephase(was.show, &p.show, now)
 		}
-		p.clock.Seek(origin.Add(time.Duration(m.At * float64(time.Second))))
+		// Seek in show seconds without winding back the frame clock on
+		// each lap. Travel = rate * age + offset, even at zero rate.
+		if p.show.Phase == nil {
+			p.show.Phase = clock.Phases{}
+		}
+		age := clock.Seconds(now) - layer.Created
+		p.show.Phase["rate"] = clock.Phase{Offset: m.At - layer.Params.Number("rate")*age}
 		if m.Speed != nil {
 			p.clock.SetSpeed(*m.Speed)
 		}
-		if m.Paused {
-			p.clock.Pause()
-		} else {
+		if !m.Paused {
 			p.clock.Resume()
 		}
 		return p, nil

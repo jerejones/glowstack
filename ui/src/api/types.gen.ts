@@ -317,6 +317,7 @@ export interface ClientMessage {
   at: number;
   paused: boolean;
   speed: number | null;
+  loop?: boolean;
 }
 
 export interface SceneInfo {

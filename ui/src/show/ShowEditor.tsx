@@ -10,7 +10,7 @@
 // and the panel at the right with the one warm button at its foot.
 //
 // Both pictures draw the show's rehearsal, and the playhead reads its
-// clock (show/playhead.ts): one clock, the server's, for both. Nothing but
+// clock (api/rehearsal.ts), also sent on reconnect. Nothing but
 // "Put the show on the house" reaches the house (show/send.ts says what
 // each control sends).
 //
@@ -34,6 +34,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { useMine } from '../api/client.ts';
 import { useWorkshopTopic } from '../api/useTopic.ts';
 import { useLink } from '../api/connection.ts';
+import { msToEnd, showTime } from '../api/rehearsal.ts';
 import type { LibraryLook, RehearsalClock, RehearsalState, ShowEditing, ShowEditOffers, ShowView, ShowViewAct, ShowViewCue } from '../api/model.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
@@ -60,7 +61,7 @@ import { Presets } from '../app/Presets.tsx';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { ActPanel, CuePanel, Foot, ShowPanel, typedCommits } from './Panels.tsx';
-import { actAt, msToEnd, showTime } from './playhead.ts';
+import { actAt } from './playhead.ts';
 import { baseOf, editsSettled, editsUnsettled, redoStep, undoStep, useEditsSent, useEditsUnsettled, useRootPresses, useShowCapped, useShowLine, useShowPresses } from './send.ts';
 import { changedIn, joinNames, openedOf, putOnGate, saveExpect, saveHeld, type ClosureView, type PutOnGate } from './closure.ts';
 import { AroundRow } from './AroundRow.tsx';
@@ -85,7 +86,7 @@ const NEW_CUE = 10;
 /** The least a show that never ends is first drawn across, so there is room after its first cue (FX4, T22). */
 const NEW_SPAN = 60;
 /** The rehearsal of a show with no slot of its own: drawn paused at 0:00, with no command (decision 32, item 7). */
-const AT_START: RehearsalClock = { playing: false, at: 0, since: '', rate: 0, speed: 1, loop: false };
+const AT_START: RehearsalClock = { playing: false, at: 0, since: 0, rate: 0, speed: 1, loop: false, hold: true };
 /** The editor's key, always (d-show): what is lit, and a strip not wired yet drawn as it will look. */
 const EDITOR_KEY: readonly KeyEntry[] = ['lit', 'tried_on'];
 /** The key's own words where the design gives them. */
@@ -427,7 +428,6 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   // The presses of the show in view and of the opened show (send.ts).
   const presses = useShowPresses(draft.show, baseOf(draft));
   const rootPresses = useRootPresses(opened(steps, draft.show));
-  const now = useCallback(() => Date.now(), []);
 
   const rows: RowDef[] = useMemo(() => (site ? rowsOf(site, W.everything) : []), [site]);
   const rowDef = rows.find((r) => r.id === row) ?? rows[0];
@@ -438,42 +438,41 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
     if (chosen && !chosenCue && !chosenAct) setChosen(null);
   }, [chosen, chosenCue, chosenAct]);
 
-  // The playhead's moment now, from the rehearsal clock as the server last said it.
   // The slot's clock while the session's rehearsal is of this show; else this show paused at 0:00, as its feed draws it.
   const mineSlot = rehearsal?.show === draft.show ? rehearsal : null;
   const clock = mineSlot?.clock ?? AT_START;
-  const clockRef = useRef({ clock, length: mineSlot?.length ?? draft.length, loop: draft.loop });
+  const loop = mineSlot?.clock.loop ?? draft.loop;
+  const clockRef = useRef({ clock, length: mineSlot?.length ?? draft.length });
   useLayoutEffect(() => {
-    clockRef.current = { clock, length: mineSlot?.length ?? draft.length, loop: draft.loop };
+    clockRef.current = { clock, length: mineSlot?.length ?? draft.length };
   });
   // While the link is not live the pictures are frozen at their last frame, so the playhead holds where it was when
-  // the link went, and carries on from the server's clock when it is back (review 1, S6).
+  // the link went, and carries on from the rehearsal clock when it is back (review 1, S6).
   const link = useLink();
   const linkLive = link.kind === 'open';
   const heldAt = useRef<number | null>(null);
   const timeNow = useCallback(() => {
     if (heldAt.current !== null) return heldAt.current;
     const d = clockRef.current;
-    return showTime(d.clock, d.length, d.loop, now());
-  }, [now]);
+    return showTime(d.clock, d.length);
+  }, []);
   useLayoutEffect(() => {
     if (linkLive) heldAt.current = null;
     else if (heldAt.current === null) {
       const d = clockRef.current;
-      heldAt.current = showTime(d.clock, d.length, d.loop, now());
+      heldAt.current = showTime(d.clock, d.length);
     }
-  }, [linkLive, now]);
-  // At the end of a show that does not loop the clock still runs, held there: the transport offers Play, which starts
-  // the show again (FX4, T56). Told when the line reaches the end, from the server's clock as last said.
+  }, [linkLive]);
+  // At the end the transport offers Play, which starts the show again.
   const [ended, setEnded] = useState(false);
   const endLength = mineSlot?.length ?? draft.length;
   useEffect(() => {
-    const ms = msToEnd(clock, endLength, draft.loop, now());
+    const ms = msToEnd(clock, endLength);
     setEnded(ms === 0);
     if (!ms) return;
     const t = setTimeout(() => setEnded(true), ms);
     return () => clearTimeout(t);
-  }, [clock, endLength, draft.loop, now]);
+  }, [clock, endLength]);
   const playing = clock.playing && !ended;
   const playOrPause = () => presses.transport(ended ? { at: 0, play: true } : { play: !playing });
 
@@ -755,10 +754,10 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
             <span className={cx(text.m, styles.narrow, styles.rehearsalLabel)} aria-hidden="true">
               {W.rehearsalLabel}
             </span>
-            <Button tone="quiet" size="sm" icon={clock.loop ? 'check' : 'loop'} disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ loop: !clock.loop })} label={W.loopsRehearsal(clock.loop)}>
-              <span data-on={clock.loop || undefined} data-loop-said>
-                <span className={styles.wide}>{W.loopsRehearsal(clock.loop)}</span>
-                <span className={styles.narrow}>{W.loopsShort(clock.loop)}</span>
+            <Button tone="quiet" size="sm" icon={loop ? 'check' : 'loop'} disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ loop: !loop })} label={W.loopsRehearsal(loop)}>
+              <span data-on={loop || undefined} data-loop-said>
+                <span className={styles.wide}>{W.loopsRehearsal(loop)}</span>
+                <span className={styles.narrow}>{W.loopsShort(loop)}</span>
               </span>
             </Button>
             <Button

@@ -5,7 +5,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, SILENT_MS, type Preview, type SocketLike } from './socket.ts';
-import { createStore } from './store.ts';
+import { createStore, store } from './store.ts';
+import { editShow, previewFor, rehearse, resetDrafts, showUndo } from './drafts.ts';
+import { msToEnd, showTime, wireTime } from './rehearsal.ts';
 
 /** A fake socket, a fake clock and timers that run when the clock passes them. */
 function rig(previewFor?: () => Preview) {
@@ -86,4 +88,60 @@ test('the server\'s pings keep a socket; one silent for SILENT_MS is lost and re
   r.conn.wake();
   assert.equal(t.closed, true);
   assert.equal(r.sockets.length, 3);
+});
+
+test('rehearsal sends the displayed lap on reconnect and leaves the saved show alone', () => {
+  const saved = { id: 'duet', saved: true, loop: true, speed: 2, cues: [{ effect: 'solid', for: '4 s' }] };
+  store.setWire('shows', [saved]);
+  const read = () => store.getSnapshot().topics.mine!.rehearsal!;
+  const preview = () => previewFor({ rehearsal: saved.id });
+  const r = rig(preview);
+  const now = performance.now;
+  let t = 0;
+  performance.now = () => t;
+  try {
+    rehearse({ show: saved.id, play: true, at: 1.5, speed: 0.5 });
+    const first = r.opened();
+    const message = { type: 'preview', mode: 'show', show: saved.id, at: 1.5, speed: 0.5, loop: true, paused: false };
+    assert.deepEqual(first.sent[1], message);
+    for (t of [3000, 7000]) {
+      assert.equal(showTime(read().clock, read().length), 0.5);
+      assert.deepEqual(preview(), { ...message, at: 0.5 });
+    }
+    rehearse({ show: saved.id, loop: false });
+    assert.equal(msToEnd(read().clock, read().length), 3500);
+    first.onclose?.({});
+    r.advance(500);
+    t += 500;
+    assert.deepEqual(r.opened().sent[1], { ...message, at: 1, loop: false });
+    rehearse({ show: saved.id, play: false });
+    t += 6000;
+    assert.deepEqual(preview(), { ...message, at: 1, loop: false, paused: true });
+    rehearse({ show: saved.id, at: 2.5, speed: 1, play: true });
+    t += 500;
+    assert.equal(showTime(read().clock, read().length), 3.5);
+    editShow(saved.id, 'Extend and slow down', (d) => {
+      d.show.length = '6s';
+      d.show.speed = 1;
+      d.show.hold = false;
+      return undefined;
+    });
+    assert.equal(msToEnd(read().clock, read().length), 2500);
+    t += 3000;
+    assert.equal(showTime(read().clock, read().length), 6);
+    assert.equal(wireTime(read().clock, read().length), 6.5);
+    assert.equal(msToEnd(read().clock, read().length), 0);
+    rehearse({ show: saved.id, play: false });
+    const after = preview();
+    assert(after.mode === 'show');
+    assert.equal(after.at, 6.5);
+    assert.equal(after.loop, false);
+    showUndo(saved.id);
+    assert.deepEqual(preview(), { ...message, at: 4, speed: 1, paused: true, loop: false });
+    assert.deepEqual(saved, { id: 'duet', saved: true, loop: true, speed: 2, cues: [{ effect: 'solid', for: '4 s' }] });
+  } finally {
+    performance.now = now;
+    resetDrafts();
+    store.setWire('shows', []);
+  }
 });

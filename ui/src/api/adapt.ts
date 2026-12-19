@@ -23,13 +23,15 @@ export interface Wire {
   calibration?: State;
 }
 
-/** dur reads a Go duration ("1m30s", "250ms", "2h") as seconds; 0 for none. */
+/** dur reads a show duration ("1m30s", "250 ms", "1.5 min") as seconds; 0 for none. */
 export function dur(s: string | undefined): number {
   if (!s) return 0;
   let n = 0;
-  for (const m of s.matchAll(/([\d.]+)(ms|h|m|s)/g)) {
-    const v = Number(m[1]);
-    n += m[2] === 'h' ? v * 3600 : m[2] === 'm' ? v * 60 : m[2] === 'ms' ? v / 1000 : v;
+  for (const m of s.replaceAll(/\s/g, '').matchAll(/([\d.]+)(?:\/([\d.]+))?(ms|min|h|m|s)/g)) {
+    const den = Number(m[2] ?? 1);
+    if (!(den > 0)) continue;
+    const v = Number(m[1]) / den;
+    n += m[3] === 'h' ? v * 3600 : m[3] === 'm' || m[3] === 'min' ? v * 60 : m[3] === 'ms' ? v / 1000 : v;
   }
   return n;
 }
@@ -179,10 +181,15 @@ export function libraryOf(presets: readonly Preset[], shows: readonly LibShow[] 
   return { looks, ...(shows ? { shows: shows.map(libraryShow) } : {}) };
 }
 
+/** Match the renderer's showClock. Zero means the show never ends. */
+export function showLength(s: LibShow): number {
+  return dur(s.length) || Math.max(0, ...(s.cues ?? []).map((c) => dur(c.at) + dur(c.for)));
+}
+
 function libraryShow(s: LibShow): LibraryShow {
   return {
-    id: s.id, name: s.name || s.id, source: s.saved ? 'saved' : 'config', version: JSON.stringify(s), length: dur(s.length),
-    loop: s.loop ?? false, hold: s.hold ?? false, acts: s.acts?.length ?? 0, cues: s.cues?.length ?? 0,
+    id: s.id, name: s.name || s.id, source: s.saved ? 'saved' : 'config', version: JSON.stringify(s), length: showLength(s),
+    loop: s.loop ?? false, hold: s.hold ?? true, acts: s.acts?.length ?? 0, cues: s.cues?.length ?? 0,
     contains: (s.cues ?? []).map((c) => c.effect), in: [],
   };
 }
@@ -203,10 +210,9 @@ export function showView(site: Site | null, s: LibShow, shows: readonly string[]
     };
   });
   const acts = (s.acts ?? []).map((a, i) => ({ key: keys?.acts[i] ?? String(i), name: a.name, at: dur(a.at), for: dur(a.for), end: dur(a.at) + dur(a.for) }));
-  const length = dur(s.length) || Math.max(0, ...cues.map((c) => c.end));
   return {
     show: s.id, version: JSON.stringify(s), draft: false, base: '', source: s.saved ? 'saved' : 'config', name: s.name || s.id,
-    changed: false, unsaved: false, length, length_set: dur(s.length), loop: s.loop ?? false, hold: s.hold ?? false, speed: s.speed ?? 1,
+    changed: false, unsaved: false, length: showLength(s), length_set: dur(s.length), loop: s.loop ?? false, hold: s.hold ?? true, speed: s.speed ?? 1,
     acts, cues, saved: null, drawn: '', problem: null, contains: cues.map((c) => c.pattern), in: [],
   };
 }

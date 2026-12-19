@@ -9,10 +9,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/frames"
 )
 
@@ -209,5 +213,104 @@ func TestWSTinyRateIsClamped(t *testing.T) {
 		if cn.rate != want {
 			t.Errorf("rate %g: %g, want %g", rate, cn.rate, want)
 		}
+	}
+}
+
+// Exercise the socket's message handler and renderer with a manual clock,
+// without waiting for the network or the frame pacer.
+func TestRehearsalPlayback(t *testing.T) {
+	f := newFixture(t, nil)
+	const cues = `"cues":[
+		{"name":"red","effect":"solid","for":"2 s","params":{"color":"#ff0000"}},
+		{"name":"blue","effect":"solid","at":"2 s","for":"2 s","params":{"color":"#0000ff"}}]`
+	rec := httptest.NewRecorder()
+	f.h.ServeHTTP(rec, httptest.NewRequest("PUT", "/api/v1/shows/duet", strings.NewReader(`{"speed":2,"hold":false,`+cues+`}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatal(rec.Body.String())
+	}
+	f.must(http.StatusCreated, "POST", "/api/v1/layers", map[string]any{"effect": "duet", "target": "all", "fade_in": "0s"})
+	savedHash := func() string {
+		s, ok := f.app.Current().Config.SavedShow("duet")
+		if !ok {
+			t.Fatal("missing saved show")
+		}
+		return app.ShowHash(*s)
+	}
+	saved := savedHash()
+	api := &API{app: f.app}
+	send := func(c *conn, args string) {
+		t.Helper()
+		api.receive(c, []byte(`{"type":"preview","mode":"show","show":"duet",`+args+`}`))
+		if c.err != "" {
+			t.Fatal(c.err)
+		}
+	}
+	check := func(c *conn, want float64, rgb [3]byte) {
+		t.Helper()
+		p := c.preview
+		fr := p.frame(api)
+		l := p.rl[0]
+		names := []string{"red"}
+		if l.Params.Has("blue.at") {
+			names = append(names, "blue")
+		}
+		at, _ := effects.ShowTime(l.Params, names, fr.T-l.Created)
+		i := 3 * f.porch
+		if got := [3]byte(fr.RGB[i : i+3]); at != want || got != rgb {
+			t.Errorf("show at %v, pixel %v, want %v, %v", at, got, want, rgb)
+		}
+	}
+	red, blue, dark := [3]byte{255, 0, 0}, [3]byte{0, 0, 255}, [3]byte{}
+	a, b := &conn{}, &conn{}
+	send(a, `"at":1.5,"loop":true,"speed":0.5`)
+	send(b, `"at":1.5,"speed":0.5`) // omitted: the saved show ends
+	check(a, 1.5, red)
+	f.render(time.Second)
+	f.expect(f.porch, "001", "the live show plays at its own speed")
+	check(a, 2.5, blue)
+	for lap := 0; lap < 2; lap++ {
+		f.render(2 * time.Second)
+		check(a, 0.5, red)
+		check(b, 4.5+4*float64(lap), dark)
+		f.expect(f.porch, "000", "the live show ended")
+		f.render(2 * time.Second)
+		check(a, 2.5, blue)
+	}
+	before := a.preview.clock.Now()
+	effect := a.preview.rl[0].Effect
+	send(a, `"at":2.5,"loop":false,"paused":true`)
+	f.clock.Advance(time.Second)
+	check(a, 2.5, blue)
+	if a.preview.rl[0].Effect != effect {
+		t.Error("changing the transport restarted the effect")
+	}
+	if !a.preview.clock.Now().Equal(before) {
+		t.Error("pausing after two laps moved the underlying clock")
+	}
+	send(a, `"at":1,"loop":false,"paused":true`)
+	check(a, 1, red)
+	send(a, `"at":1,"loop":false,"speed":1`)
+	f.clock.Advance(time.Second)
+	check(a, 3, blue)
+	f.clock.Advance(time.Second)
+	check(a, 5, dark)
+	reconnected := &conn{}
+	send(reconnected, `"at":5,"loop":false,"paused":true`)
+	check(reconnected, 5, dark)
+
+	// The same paused instant with and without an override, including
+	// a draft change while the engine already has the layer cached.
+	const draft = `"at":5,"paused":true,"spec":{"loop":true,` + cues + `}`
+	send(a, draft)
+	check(a, 1, red)
+	send(a, draft+`,"loop":false`)
+	check(a, 4, blue)
+	send(a, draft)
+	check(a, 1, red)
+	send(a, `"at":5,"loop":true,"spec":{"cues":[{"name":"red","effect":"solid","params":{"color":"#ff0000"}}]}`)
+	f.clock.Advance(10 * time.Second)
+	check(a, 15, red)
+	if savedHash() != saved {
+		t.Fatal("rehearsal changed the saved show")
 	}
 }

@@ -7,12 +7,13 @@
 // them reaches the house until it is put on or saved; the socket's preview
 // shows the try-on or the rehearsal on this screen alone.
 
-import { dur, houseLook, showView } from './adapt.ts';
+import { houseLook, showLength, showView } from './adapt.ts';
 import type { FeedShow } from './feed.ts';
 import type {
-  LifetimeSet, PathDraft, PlaceSet, RehearsalState, ShowEditing, ShowEditOffer, ShowView, TryOn, TryOnLook,
+  LifetimeSet, PathDraft, PlaceSet, Rehearse, RehearsalState, ShowEditing, ShowEditOffer, ShowView, TryOn, TryOnLook,
 } from './model.ts';
 import { randomID } from './http.ts';
+import { showTime, wireTime } from './rehearsal.ts';
 import { pitchOf } from './site.ts';
 import type { Preview } from './socket.ts';
 import { store } from './store.ts';
@@ -129,7 +130,30 @@ function editingOf(): ShowEditing | undefined {
   };
 }
 
+function syncRehearsal(): boolean {
+  if (!rehearsal) return false;
+  const s = showDraft(rehearsal.show);
+  const length = s ? showLength(s) : 0;
+  const rate = rehearsal.clock.speed * (s?.speed ?? 1);
+  const hold = s?.hold ?? true;
+  if (rehearsal.length === length && rehearsal.clock.rate === rate && rehearsal.clock.hold === hold) return false;
+  rehearsal = nextRehearsal({ show: rehearsal.show });
+  return true;
+}
+
+let syncingWire = false;
+store.subscribe(() => {
+  if (syncingWire || !rehearsal) return;
+  syncingWire = true;
+  try {
+    if (syncRehearsal()) publish();
+  } finally {
+    syncingWire = false;
+  }
+});
+
 function publish(): void {
+  syncRehearsal();
   const editing = editingOf();
   store.setDrafts({
     tryon: tryOnOf(), ...(editing ? { editing } : {}), ...(paths.length > 0 ? { paths } : {}), ...(rehearsal ? { rehearsal } : {}),
@@ -327,31 +351,30 @@ export function showBody(s: LibShow): Record<string, unknown> {
 
 // ---- rehearsal ----
 
-/** rehearsalAt is where the rehearsal is now, in seconds. */
-export function rehearsalAt(now = Date.now()): number {
-  if (!rehearsal) return 0;
-  const c = rehearsal.clock;
-  if (!c.playing) return c.at;
-  const at = c.at + ((now - Date.parse(c.since)) / 1000) * c.speed;
-  const len = rehearsal.length;
-  if (len <= 0) return at;
-  return c.loop ? at % len : Math.min(at, len);
-}
-
-export function rehearse(a: { show: string; play?: boolean; at?: number; step?: number; loop?: boolean; speed?: number }): void {
+function nextRehearsal(a: Rehearse): RehearsalState {
   const s = showDraft(a.show);
-  const length = s ? dur(s.length) || Math.max(0, ...(s.cues ?? []).map((c) => dur(c.at) + dur(c.for))) : 0;
-  const was = rehearsal?.show === a.show ? rehearsal.clock : null;
-  let at = a.at ?? (was ? rehearsalAt() : 0);
+  const length = s ? showLength(s) : 0;
+  const was = rehearsal?.show === a.show ? rehearsal : null;
+  const since = performance.now();
+  // Read the old lap before changing loop, length or speed.
+  // Use clamped display time for step and enabling loop after end, raw wire time otherwise.
+  const useDisplay = a.step !== undefined || a.loop === true;
+  let at = a.at ?? (was ? (useDisplay ? showTime : wireTime)(was.clock, was.length, since) : 0);
   if (a.step) at += a.step;
-  at = Math.max(0, length > 0 ? Math.min(at, length) : at);
-  rehearsal = {
+  if (length > 0 && (a.at !== undefined || a.step)) at = Math.min(at, length);
+  if (a.loop === true && length > 0 && at >= length) at = 0;
+  const speed = a.speed ?? was?.clock.speed ?? 1;
+  return {
     show: a.show, length, version: String(editVersion),
     clock: {
-      playing: a.play ?? was?.playing ?? false, at, since: new Date().toISOString(), rate: 1,
-      speed: a.speed ?? was?.speed ?? 1, loop: a.loop ?? was?.loop ?? false,
+      playing: a.play ?? was?.clock.playing ?? false, at: Math.max(0, at), since,
+      speed, rate: speed * (s?.speed ?? 1), loop: a.loop ?? was?.clock.loop ?? s?.loop ?? false, hold: s?.hold ?? true,
     },
   };
+}
+
+export function rehearse(a: Rehearse): void {
+  rehearsal = nextRehearsal(a);
   publish();
 }
 
@@ -385,12 +408,13 @@ export function previewFor(show: FeedShow): Preview {
   // A show is seen as soon as it is open, paused at its start until Play or a scrub moves it.
   if (typeof show === 'object' && show.rehearsal) {
     const d = shows.get(show.rehearsal);
-    const cues = d ? d.show.cues : wireShows().find((x) => x.id === show.rehearsal)?.cues;
-    if (cues?.length) {
+    const s = showDraft(show.rehearsal);
+    if (s?.cues?.length) {
       const active = rehearsal?.show === show.rehearsal ? rehearsal : null;
       return {
         type: 'preview', mode: 'show', show: show.rehearsal, ...(d ? { spec: showBody(d.show) } : {}),
-        at: active ? rehearsalAt() : 0, paused: active ? !active.clock.playing : true, speed: active ? active.clock.speed : 1,
+        at: active ? wireTime(active.clock, active.length) : 0, paused: !active?.clock.playing,
+        speed: active?.clock.speed ?? 1, loop: active?.clock.loop ?? s.loop ?? false,
       };
     }
   }

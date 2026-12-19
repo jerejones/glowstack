@@ -53,7 +53,7 @@ export interface ConnectOptions {
 export type Preview =
   | { type: 'preview'; mode: 'house' }
   | { type: 'preview'; mode: 'tryon'; layers: unknown[]; hide: string[] }
-  | { type: 'preview'; mode: 'show'; show: string; spec?: unknown; at: number; paused: boolean; speed: number };
+  | { type: 'preview'; mode: 'show'; show: string; spec?: unknown; at: number; paused: boolean; speed: number; loop?: boolean };
 
 export interface Connection {
   /** rate sets the frames a second; 0 pauses. */

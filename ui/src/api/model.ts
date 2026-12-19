@@ -1760,10 +1760,13 @@ export interface ShowEditOffers {
 export interface RehearsalClock {
   playing: boolean;
   at: number;
-  since: string;
+  /** performance.now() at the last transport change. */
+  since: number;
+  /** Show seconds per real second, including the rehearsal speed. */
   rate: number;
   speed: number;
   loop: boolean;
+  hold: boolean;
 }
 
 export interface OutputDraw {

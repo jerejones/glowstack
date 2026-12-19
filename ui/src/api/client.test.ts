@@ -222,6 +222,37 @@ test('Save a look on the house saves it from its layer; with nothing tried on, n
 
 test('an opened show is seen paused at its start before Play or a scrub; one with no cues leaves the house', () => {
   store.setWire('shows', [show('s1'), show('empty', [])]);
-  assert.deepEqual(d.previewFor({ rehearsal: 's1' }), { type: 'preview', mode: 'show', show: 's1', at: 0, paused: true, speed: 1 });
+  assert.deepEqual(d.previewFor({ rehearsal: 's1' }), { type: 'preview', mode: 'show', show: 's1', at: 0, paused: true, speed: 1, loop: false });
   assert.deepEqual(d.previewFor({ rehearsal: 'empty' }), { type: 'preview', mode: 'house' });
+});
+
+test('a rehearsal can loop a show that would stop without editing its end settings', () => {
+  const saved = { ...show('once'), length: '1/2 min', loop: false, hold: false };
+  store.setWire('shows', [saved]);
+  d.rehearse({ show: saved.id, at: 30, loop: true });
+  assert.deepEqual(d.previewFor({ rehearsal: saved.id }), { type: 'preview', mode: 'show', show: saved.id, at: 0, paused: true, speed: 1, loop: true });
+  assert.equal(d.showDraft(saved.id, true), null);
+  assert.equal(saved.loop, false);
+  assert.equal(saved.hold, false);
+});
+
+test('a non-holding show clamps step/loop after end while keeping wire time past end, and wire show updates refresh rehearsal metadata', () => {
+  const saved = { ...show('fadeout'), length: '4s', loop: false, hold: false, speed: 1 };
+  store.setWire('shows', [saved]);
+  d.rehearse({ show: saved.id, at: 4, play: true });
+  // Simulate advancing past end on a non-holding show: wireTime stays > 4 while step -1 starts from clamped 4 -> 3.
+  const prev = store.getSnapshot().topics.mine?.rehearsal;
+  assert.ok(prev);
+  assert.equal(prev.length, 4);
+  d.rehearse({ show: saved.id, at: 4, play: false });
+  d.rehearse({ show: saved.id, step: -1 });
+  const p = d.previewFor({ rehearsal: saved.id });
+  assert.equal(p.mode, 'show');
+  assert.equal(p.at, 3);
+  // Wire shows update refreshes length and effective rate without needing another draft edit.
+  store.setWire('shows', [{ ...saved, length: '10s', speed: 2 }]);
+  const updated = store.getSnapshot().topics.mine?.rehearsal;
+  assert.ok(updated);
+  assert.equal(updated.length, 10);
+  assert.equal(updated.clock.rate, 2);
 });
