@@ -14,7 +14,7 @@ import (
 // internal/httpapi/tsgen to write as TypeScript. A new reply type goes
 // here.
 var Wire = []any{
-	Site{}, Layer{}, DimmersReply{}, UndoReply{}, app.UndoState{},
+	Site{}, Layer{}, ApplyReply{}, DimmersReply{}, UndoReply{}, app.UndoState{},
 	PresetList{}, SavedPreset{}, Description{},
 	LibShow{}, LibTravel{}, LibZone{}, LibController{},
 	WiringStrip{}, TravelValues{}, MeasuredAnchor{}, PlaceLights{}, PowerOverlay{},

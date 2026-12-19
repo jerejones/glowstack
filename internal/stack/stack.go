@@ -326,14 +326,25 @@ func (s *Stack) Push(by journal.By, l Layer) (Layer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.clock.Now()
+	e, err := s.preparePush(by, l, now, &s.nextID)
+	if err != nil {
+		return Layer{}, err
+	}
+	s.entries = append(s.entries, e)
+	s.changed(s.event(by, journal.PutOn, now, e.Layer))
+	return e.Layer, nil
+}
+
+func (s *Stack) preparePush(by journal.By, l Layer, now time.Time, nextID *int) (*entry, error) {
 	if l.ID == "" {
-		for s.hasID(strconv.Itoa(s.nextID)) {
-			s.nextID++
+		id := *nextID
+		for s.hasID(strconv.Itoa(id)) {
+			id++
 		}
-		l.ID = strconv.Itoa(s.nextID)
-		s.nextID++
+		l.ID = strconv.Itoa(id)
+		*nextID = id + 1
 	} else if s.hasID(l.ID) {
-		return Layer{}, fmt.Errorf("layer %q already exists", l.ID)
+		return nil, fmt.Errorf("layer %q already exists", l.ID)
 	}
 	if l.Seed == 0 {
 		l.Seed = rand.Uint64() | 1
@@ -346,15 +357,13 @@ func (s *Stack) Push(by journal.By, l Layer) (Layer, error) {
 	l.ChangedBy, l.ChangedAt = by, now
 	l.Revision = s.version + 1
 	if err := s.check(&l, now); err != nil {
-		return Layer{}, err
+		return nil, err
 	}
 	e := &entry{Layer: l, shown: now}
 	if err := s.setFades(e); err != nil {
-		return Layer{}, err
+		return nil, err
 	}
-	s.entries = append(s.entries, e)
-	s.changed(s.event(by, journal.PutOn, now, l))
-	return l, nil
+	return e, nil
 }
 
 // Edit changes a live layer in place, keeping its position, id, owner,
@@ -367,6 +376,12 @@ func (s *Stack) Push(by journal.By, l Layer) (Layer, error) {
 // event is a take-off, and Edit returns the layer as it was with
 // ErrTakenOff.
 func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
+	return s.EditChecked(by, id, func(l *Layer) error { fn(l); return nil })
+}
+
+// EditChecked is Edit with a callback that may refuse the change while
+// the stack is locked.
+func (s *Stack) EditChecked(by journal.By, id string, fn func(*Layer) error) (Layer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.clock.Now()
@@ -375,19 +390,11 @@ func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
 		return Layer{}, fmt.Errorf("%w: %q", ErrNotFound, id)
 	}
 	e := s.entries[i]
-	l := e.Layer.Clone()
-	if l.Params == nil {
-		l.Params = map[string]any{}
+	l := e.editCopy()
+	if err := fn(&l); err != nil {
+		return Layer{}, err
 	}
-	fn(&l)
-	l.ID, l.Owner, l.Seed, l.Created = e.ID, e.Owner, e.Seed, e.Created
-	l.Updated = now
-	l.ChangedBy, l.ChangedAt = by, now
-	l.Revision = s.version + 1
-	err := ErrEmptyPlace
-	if len(l.Areas()) > 0 {
-		err = s.check(&l, now)
-	}
+	next, err := s.prepareEdit(by, e, now, l)
 	if errors.Is(err, ErrEmptyPlace) {
 		was := e.Layer
 		ev := s.event(by, journal.TakeOff, now)
@@ -399,6 +406,33 @@ func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
 	if err != nil {
 		return Layer{}, err
 	}
+	ev := s.event(by, journal.Change, now, next.Layer)
+	ev.Was = []Layer{e.Layer}
+	s.entries[i] = next
+	s.changed(ev)
+	return next.Layer, nil
+}
+
+func (e *entry) editCopy() Layer {
+	l := e.Layer.Clone()
+	if l.Params == nil {
+		l.Params = map[string]any{}
+	}
+	return l
+}
+
+func (s *Stack) prepareEdit(by journal.By, e *entry, now time.Time, l Layer) (*entry, error) {
+	l.ID, l.Owner, l.Seed, l.Created = e.ID, e.Owner, e.Seed, e.Created
+	l.Updated = now
+	l.ChangedBy, l.ChangedAt = by, now
+	l.Revision = s.version + 1
+	err := ErrEmptyPlace
+	if len(l.Areas()) > 0 {
+		err = s.check(&l, now)
+	}
+	if err != nil {
+		return nil, err
+	}
 	l.Phase = e.Phase
 	if s.Rephase != nil {
 		s.Rephase(e.Layer, &l, now)
@@ -406,13 +440,9 @@ func (s *Stack) Edit(by journal.By, id string, fn func(*Layer)) (Layer, error) {
 	next := *e
 	next.Layer = l
 	if err := s.setFades(&next); err != nil {
-		return Layer{}, err
+		return nil, err
 	}
-	ev := s.event(by, journal.Change, now, l)
-	ev.Was = []Layer{e.Layer}
-	s.entries[i] = &next
-	s.changed(ev)
-	return l, nil
+	return &next, nil
 }
 
 // Remove starts a layer's fade-out. It disappears from Get and List at

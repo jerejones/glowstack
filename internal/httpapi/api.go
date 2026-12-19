@@ -14,6 +14,7 @@
 //	GET    /api/v1/scene                  the scene model (.glb, ETag)
 //	GET    /api/v1/layers                 the stack, top first, with occlusion
 //	POST   /api/v1/layers                 push a layer on top
+//	POST   /api/v1/layers/apply           put on additions and edits together
 //	DELETE /api/v1/layers[?owner=o]       remove every layer (or one owner's)
 //	GET    /api/v1/layers/{id}            one layer
 //	PATCH  /api/v1/layers/{id}            edit in place (keeps position)
@@ -149,6 +150,7 @@ func (api *API) Register(s *httpserver.Server) {
 	ls := layerRoutes{api: api}
 	h("GET /api/v1/layers", ls.list)
 	h("POST /api/v1/layers", ls.push)
+	h("POST /api/v1/layers/apply", ls.apply)
 	h("DELETE /api/v1/layers", ls.clear)
 	h("GET /api/v1/layers/{id}", ls.get)
 	h("PATCH /api/v1/layers/{id}", ls.edit)

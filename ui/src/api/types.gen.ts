@@ -44,6 +44,10 @@ export interface Layer {
   pitch: number;
 }
 
+export interface ApplyReply {
+  ids: string[] | null;
+}
+
 export interface DimmersReply {
   master: number;
   zones: Record<string, number> | null;

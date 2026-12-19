@@ -178,12 +178,22 @@ export function tryChange(a: { item?: string; look?: string; pattern?: string; s
   if (a.settings) next.settings = merge(it.settings, a.settings);
   if (a.place) next.targets = a.place.targets ?? [];
   if (a.place) next.except = a.place.except ?? [];
-  if (a.add && !next.targets.includes(a.add)) next.targets = [...next.targets, a.add];
+  if (a.add && next.except.includes(a.add)) next.except = next.except.filter((id) => id !== a.add);
+  else if (a.add && !next.targets.includes(a.add)) next.targets = [...next.targets, a.add];
   if (a.lifetime) next.lifetime = a.lifetime;
   items = items.map((x, j) => (j === i ? next : x));
   tryVersion++;
   publish();
   return next;
+}
+
+/** An edit replaces its Item, so it survives a reply for the previous version. */
+export function tryApplied(submitted: readonly Item[]): void {
+  const kept = items.filter((it) => !submitted.includes(it));
+  if (kept.length === items.length) return;
+  items = kept;
+  tryVersion++;
+  publish();
 }
 
 export function tryDrop(item: string): void {

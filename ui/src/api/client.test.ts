@@ -50,16 +50,74 @@ test('a write while the link is not open is not sent', async () => {
   assert.equal((await send('tryon.start', { pattern: 'solid' }).outcome).kind, 'done');
 });
 
-test('put on drops each look from the try-on once it is on, so a refusal leaves only what is not on', async () => {
+test('put on sends both choices bottom first and reads the returned IDs', async () => {
+  for (const only of [false, true]) {
+    const bottom = d.tryStart({ edit: 'L1', pattern: 'solid' });
+    const top = d.tryStart({ pattern: 'rainbow' }, true);
+    assert.deepEqual((d.previewFor('mine') as { layers: { id: string }[] }).layers.map((l) => l.id), [top.item, bottom.item]);
+    answers = [{ status: 200, body: { ids: ['L1', 'L2'] } }];
+    sent = [];
+    const expect = store.getSnapshot().topics.mine!.tryon!.version;
+    const out = await send('tryon.put_on', { only, expect }).outcome;
+    assert.deepEqual(sent, [{ method: 'POST', path: 'layers/apply', body: { only, items: [
+      { edit: 'L1', replace: true, effect: 'solid', targets: ['all'], params: {} },
+      { effect: 'rainbow', targets: ['all'], params: {} },
+    ] } }]);
+    assert.equal(out.kind, 'done');
+    assert.deepEqual(out.reply.ids, ['L1', 'L2']);
+    assert.deepEqual(d.tryItems(), []);
+  }
+});
+
+test('a stale put on is refused locally and a server refusal keeps every draft', async () => {
   const bottom = d.tryStart({ pattern: 'solid' });
+  const expect = store.getSnapshot().topics.mine!.tryon!.version;
   const top = d.tryStart({ pattern: 'rainbow' }, true);
-  // The preview names each layer by its item, so the server keeps its state across edits.
-  assert.deepEqual((d.previewFor('mine') as { layers: { id: string }[] }).layers.map((l) => l.id), [top.item, bottom.item]);
-  answers = [{ status: 200, body: { id: 'L1' } }, { status: 409, body: { error: 'No.', code: 'refused' } }];
-  const out = await send('tryon.put_on', {}).outcome;
-  assert.equal(out.kind, 'refused');
-  assert.deepEqual(sent.map((s) => [s.method, s.path, (s.body as { effect: string }).effect]), [['POST', 'layers', 'solid'], ['POST', 'layers', 'rainbow']]);
-  assert.deepEqual(d.tryItems().map((x) => x.item), [top.item], 'the bottom one is on the house; only the top is still tried');
+  const stale = await send('tryon.put_on', { expect, only: true }).outcome;
+  assert.equal(stale.kind, 'refused');
+  assert.equal(stale.code, 'changed');
+  assert.equal(sent.length, 0);
+  answers = [{ status: 409, body: { error: 'No.' } }];
+  assert.equal((await send('tryon.put_on', {}).outcome).kind, 'refused');
+  assert.equal(sent.length, 1);
+  assert.deepEqual(d.tryItems(), [top, bottom]);
+});
+
+test('put on drops only unchanged submitted drafts when the reply arrives', async () => {
+  const bottom = d.tryStart({ pattern: 'solid' });
+  d.tryStart({ pattern: 'rainbow' }, true);
+  answers = [{ status: 200, body: { ids: ['A', 'B'] } }];
+  const pending = send('tryon.put_on', {}).outcome;
+  const edited = d.tryChange({ item: bottom.item, settings: { brightness: 0.2 } });
+  const extra = d.tryStart({ pattern: 'solid' }, true);
+  assert.equal((await pending).kind, 'done');
+  assert.deepEqual(d.tryItems(), [extra, edited]);
+});
+
+test('a lost or malformed reply leaves drafts alone and never retries', async () => {
+  const it = d.tryStart({ pattern: 'solid' });
+  assert.equal((await send('tryon.put_on', {}).outcome).kind, 'unconfirmed');
+  let attempts = 0;
+  globalThis.fetch = async () => { attempts++; throw new Error('offline'); };
+  assert.equal((await send('tryon.put_on', {}).outcome).kind, 'unconfirmed');
+  assert.equal(attempts, 1);
+  assert.deepEqual(d.tryItems(), [it]);
+});
+
+test('adding back a draft area keeps other exclusions', () => {
+  d.tryStart({ pattern: 'solid', place: { targets: ['all'], except: ['porch', 'yard'] } });
+  const changed = d.tryChange({ add: 'porch' });
+  assert.deepEqual(changed?.targets, ['all']);
+  assert.deepEqual(changed?.except, ['yard']);
+});
+
+test('Take off here and Add send the area, even without a cached layer', async () => {
+  await send('look.take_off', { look: 'L1', place: 'porch' }).outcome;
+  await send('look.change', { look: 'L1', add: 'shed' }).outcome;
+  assert.deepEqual(sent, [
+    { method: 'PATCH', path: 'layers/L1', body: { remove_area: 'porch' } },
+    { method: 'PATCH', path: 'layers/L1', body: { add_area: 'shed' } },
+  ]);
 });
 
 test('a first edit finds a library show\'s cue by the key its view gave it', async () => {

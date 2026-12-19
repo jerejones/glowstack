@@ -295,3 +295,19 @@ func TestEditEventCarriesWhatItWas(t *testing.T) {
 		t.Errorf("a push has a Was: %+v", (*evs)[0])
 	}
 }
+
+func TestEditCheckedRefusalKeepsLayer(t *testing.T) {
+	s, _ := newStack()
+	l, err := s.Push(journal.API, Layer{Target: "porch", Effect: "solid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := s.Version()
+	_, err = s.EditChecked(journal.API, l.ID, func(next *Layer) error {
+		next.TakeOffArea("porch")
+		return ErrEmptyPlace
+	})
+	if got, ok := s.Get(l.ID); !errors.Is(err, ErrEmptyPlace) || !ok || !SamePlace(got, l) || s.Version() != v {
+		t.Fatalf("refused edit: %v, layer %+v", err, got)
+	}
+}

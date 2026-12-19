@@ -131,3 +131,69 @@ func fmtJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+func TestTakeOffHerePixels(t *testing.T) {
+	f := newFixture(t, nil)
+	f.push("everything", "#0000ff", nil)
+	id := f.push("everything", "#ff0000", nil)
+	path := "/api/v1/layers/" + id
+	f.must(200, "PATCH", path, `{"remove_area":"porch"}`)
+	f.must(200, "PATCH", path, `{"remove_area":"shed-north"}`)
+	f.render(0)
+	north, _ := f.app.Current().Layout.Area("shed-north")
+	west, _ := f.app.Current().Layout.Area("shed-west")
+	f.expect(f.porch, "001", "earlier exclusion")
+	f.expect(north.Pixels[0], "001", "child shows underlying blue")
+	f.expect(west.Pixels[0], "100", "rest of shed stays red")
+	v := f.app.Stack.Version()
+	f.must(400, "PATCH", path, `{"remove_area":"porch"}`)
+	f.must(400, "PATCH", path, `{"remove_area":"yard","targets":["yard"]}`)
+	f.must(400, "PATCH", path, `{"remove_area":"yard","add_area":"porch"}`)
+	if f.app.Stack.Version() != v {
+		t.Fatal("stale or conflicting change applied")
+	}
+	f.must(200, "PATCH", path, `{"add_area":"porch"}`)
+	f.render(0)
+	f.expect(f.porch, "100", "porch restored")
+	f.expect(north.Pixels[0], "001", "unrelated exclusion kept")
+	f.must(204, "PATCH", path, `{"remove_area":"everything"}`)
+	f.render(0)
+	f.expect(f.porch, "001", "top layer gone")
+	if _, ok := f.app.Stack.Get(id); ok {
+		t.Fatal("fully excluded layer still live")
+	}
+}
+
+func TestTakeOffHereOverlap(t *testing.T) {
+	f := newFixture(t, nil)
+	f.push("everything", "#0000ff", nil)
+	l := f.pushSet("#ff0000", []string{"shed-north", "porch", "shed"}, nil)
+	path := "/api/v1/layers/" + l.ID
+	f.must(400, "PATCH", path, `{"remove_area":"yard"}`)
+	f.must(200, "PATCH", path, `{"remove_area":"shed"}`)
+	f.render(0)
+	north, _ := f.app.Current().Layout.Area("shed-north")
+	f.expect(north.Pixels[0], "001", "overlapping target excluded")
+	f.expect(f.porch, "100", "other target unchanged")
+	if got := f.layer(l.ID); got.Target != "porch" {
+		t.Fatalf("unlit first target: %v", got)
+	}
+	f.must(400, "PATCH", path, `{"add_area":"shed-north"}`)
+}
+
+func TestTakeOffHereGroup(t *testing.T) {
+	f := newFixture(t, nil)
+	f.putLibrary("zones/back", `{"zones":["yard","shed"]}`)
+	id := f.pushSet("#ff0000", []string{"porch", "shed"}, nil).ID
+	path := "/api/v1/layers/" + id
+	out := f.must(200, "PATCH", path, `{"remove_area":"back"}`)
+	if !slices.Equal(strs(out["except"]), []string{"shed"}) {
+		t.Fatalf("took off unrelated group members: %v", out)
+	}
+	f.must(400, "PATCH", path, `{"remove_area":"back"}`)
+	f.must(200, "PATCH", path, `{"add_area":"back"}`)
+	f.render(0)
+	yard, _ := f.app.Current().Layout.Area("yard")
+	f.expect(yard.Pixels[0], "100", "group member added")
+	f.expect(f.shed, "100", "excluded member restored")
+}

@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -43,6 +42,8 @@ type Layer struct {
 //
 //	id        push only: choose the layer id (default: the next number)
 //	owner     push only: api (default) | cli | wled-device:<zone>/<n>
+//	remove_area  edit only, alone: subtract this zone or group
+//	add_area     edit only: add this zone or group, keeping unrelated exclusions
 //	target    single zone id (mutually exclusive with targets). In an edit
 //	          without except it replaces the whole target with that one zone.
 //	targets   list of zone ids (union of zones; mutually exclusive with target)
@@ -60,7 +61,7 @@ type Layer struct {
 //	drag_id   writes with the same drag_id one after another are one undo
 //	          step (a slider being dragged); a put-on of several layers
 //	          sharing one drag_id is one step too
-var requestFields = []string{"drag_id", "id", "owner", "target", "targets", "except", "effect", "preset", "use", "params", "replace", "lifetime", "for", "until"}
+var requestFields = []string{"remove_area", "add_area", "drag_id", "id", "owner", "target", "targets", "except", "effect", "preset", "use", "params", "replace", "lifetime", "for", "until"}
 
 type layerRoutes struct {
 	api *API
@@ -197,103 +198,127 @@ func (ls layerRoutes) edit(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	old, ok := ls.stack().Get(id)
-	if !ok {
-		return errorf(http.StatusNotFound, "no layer %q", id)
-	}
-	// The layer is edited as it is shown: one the library has moved away
-	// from is a look written out (App.Shown), as the old program kept it.
-	old = ls.api.app.Shown(old)
-	next := old
-	next.Params = maps.Clone(old.Params)
-	if next.Params == nil || req.replace {
-		next.Params = map[string]any{}
-	}
-	applyPlace := func(l *stack.Layer) {
-		switch {
-		case req.targetsSet:
-			l.SetPlace(req.targets, req.except)
-		case req.target != "":
-			if req.exceptSet {
-				l.SetPlace([]string{req.target}, req.except)
-			} else {
-				l.SetTarget(req.target)
-			}
-		case req.exceptSet:
-			l.SetPlace(l.Areas(), req.except)
-		}
-	}
-	applyPlace(&next)
-	if req.effect != "" || req.preset != "" || req.use != "" {
-		if err := ls.api.setLook(&next, req); err != nil {
-			return err
-		}
-		if !req.replace && (next.Effect != old.Effect || next.Preset != old.Preset) {
-			clearEffectParams(&next)
-		}
-	}
-	for k, v := range req.params {
-		if v == nil {
-			delete(next.Params, k)
-		} else {
-			next.Params[k] = v
-		}
-	}
-	if req.lifetimeSet {
-		next.Lifetime = stack.Lifetime{}
-		if req.lifetime != nil {
-			next.Lifetime = *req.lifetime
-		}
-		// In an edit, "for" counts from now, not from creation.
-		if d := next.Lifetime.For; d > 0 {
-			until := ls.api.app.Clock.Now().Add(time.Duration(d))
-			if next.Lifetime.Until.IsZero() || until.Before(next.Lifetime.Until) {
-				next.Lifetime.Until = until
-			}
-			next.Lifetime.For = 0
-		}
-	}
-	if err := ls.api.check(&next); err != nil {
-		return err
-	}
-	var edited stack.Layer
-	err = ls.api.app.Undoable(req.dragID, "change layer "+id, func() (err error) {
-		edited, err = ls.stack().Edit(httpserver.Source(r), id, func(l *stack.Layer) {
-			// Merge into the current layer while the stack lock is held. The
-			// preflight snapshot may predate another successful PATCH.
-			*l = ls.api.app.Shown(*l)
-			if req.replace {
-				l.Params = map[string]any{}
-			}
-			applyPlace(l)
-			if req.effect != "" || req.preset != "" || req.use != "" {
-				changed := l.Effect != next.Effect || l.Preset != next.Preset
-				l.Effect, l.Preset, l.Base = next.Effect, next.Preset, next.Base
-				if !req.replace && changed {
-					clearEffectParams(l)
-				}
-			}
-			for k, v := range req.params {
-				if v == nil {
-					delete(l.Params, k)
-				} else {
-					l.Params[k] = v
-				}
-			}
-			if req.lifetimeSet {
-				l.Lifetime = next.Lifetime
-			}
+	var removed bool
+	err = ls.api.app.Undoable(req.dragID, "change layer "+id, func() error {
+		_, err := ls.stack().EditChecked(httpserver.Source(r), id, func(l *stack.Layer) error {
+			return ls.api.editLayer(l, req)
 		})
+		if errors.Is(err, stack.ErrTakenOff) {
+			removed = true
+			return nil
+		}
 		return err
 	})
+	if errors.Is(err, stack.ErrNotFound) {
+		return errorf(http.StatusNotFound, "no layer %q", id)
+	}
 	if err != nil {
 		return invalid(err)
 	}
-	l, err := ls.find(edited.ID)
+	if removed {
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}
+	l, err := ls.find(id)
 	if err != nil {
 		return err
 	}
 	return httpserver.WritePrettyJSON(w, http.StatusOK, l)
+}
+
+// editLayer merges into a private copy of the current layer under the stack lock.
+func (api *API) editLayer(l *stack.Layer, req *request) error {
+	*l = api.app.Shown(*l)
+	if l.Params == nil || req.replace {
+		l.Params = map[string]any{}
+	}
+	switch {
+	case req.removeArea != "":
+		// Stack checks the remaining place and takes an empty layer off.
+		return api.changeArea(l, req.removeArea, true)
+	case req.addArea != "":
+		if err := api.changeArea(l, req.addArea, false); err != nil {
+			return err
+		}
+	case req.targetsSet:
+		l.SetPlace(req.targets, req.except)
+	case req.target != "":
+		l.SetPlace([]string{req.target}, req.except)
+	case req.exceptSet:
+		l.SetPlace(l.Areas(), req.except)
+	}
+	if req.effect != "" || req.preset != "" || req.use != "" {
+		effect, preset := l.Effect, l.Preset
+		if err := api.setLook(l, req); err != nil {
+			return err
+		}
+		if !req.replace && (l.Effect != effect || l.Preset != preset) {
+			clearEffectParams(l)
+		}
+	}
+	for k, v := range req.params {
+		if v == nil {
+			delete(l.Params, k)
+		} else {
+			l.Params[k] = v
+		}
+	}
+	if req.lifetimeSet {
+		l.Lifetime = stack.Lifetime{}
+		if req.lifetime != nil {
+			l.Lifetime = *req.lifetime
+		}
+		// In an edit, "for" counts from now, not from creation.
+		if d := l.Lifetime.For; d > 0 {
+			until := api.app.Clock.Now().Add(time.Duration(d))
+			if l.Lifetime.Until.IsZero() || until.Before(l.Lifetime.Until) {
+				l.Lifetime.Until = until
+			}
+			l.Lifetime.For = 0
+		}
+	}
+	return api.check(l)
+}
+
+func (api *API) changeArea(l *stack.Layer, id string, remove bool) error {
+	v := api.app.Current()
+	areas := []string{id}
+	if group := v.Config.Places.Group(id); group != nil {
+		areas = group.Places
+	}
+	if !remove {
+		for _, area := range areas {
+			l.AddArea(area)
+		}
+	}
+	var lit []string
+	for _, area := range areas {
+		on, total, err := v.Engine.Showing(l, area)
+		if err != nil {
+			return err
+		}
+		if !remove && on < total {
+			return fmt.Errorf("part of %q is still excluded", area)
+		}
+		if on > 0 {
+			lit = append(lit, area)
+		}
+	}
+	if remove {
+		if len(lit) == 0 {
+			return fmt.Errorf("layer %q isn't on %q", l.ID, id)
+		}
+		l.TakeOffArea(lit...)
+	}
+	targets, err := v.Engine.LitFirst(l)
+	if errors.Is(err, stack.ErrEmptyPlace) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	l.SetPlace(targets, l.Except)
+	return nil
 }
 
 func parseFadeOutQuery(r *http.Request) (time.Duration, error) {
@@ -376,6 +401,7 @@ var errNoChange = errors.New("no change")
 // request is a parsed push or edit body.
 type request struct {
 	id, owner, target   string
+	removeArea, addArea string
 	dragID              string
 	targets             []string
 	except              []string
@@ -411,7 +437,7 @@ func parseRequest(body map[string]json.RawMessage, edit bool) (*request, error) 
 		return nil
 	}
 	pushOnly := map[string]bool{"id": true, "owner": true}
-	editOnly := map[string]bool{"replace": true}
+	editOnly := map[string]bool{"replace": true, "add_area": true, "remove_area": true}
 	var unknown []string
 	for k := range body {
 		switch {
@@ -432,6 +458,25 @@ func parseRequest(body map[string]json.RawMessage, edit bool) (*request, error) 
 		"effect": &req.effect, "preset": &req.preset, "use": &req.use} {
 		if err := str(name, dst); err != nil {
 			return nil, err
+		}
+	}
+	for _, f := range []struct {
+		name string
+		dst  *string
+	}{{"remove_area", &req.removeArea}, {"add_area", &req.addArea}} {
+		if _, ok := body[f.name]; !ok {
+			continue
+		}
+		if err := str(f.name, f.dst); err != nil || *f.dst == "" {
+			return nil, errorf(http.StatusBadRequest, "%s needs a place", f.name)
+		}
+		for k := range body {
+			if k == f.name || k == "drag_id" {
+				continue
+			}
+			if f.name == "remove_area" || k == "target" || k == "targets" || k == "except" {
+				return nil, errorf(http.StatusBadRequest, "give %s or %s, not both", f.name, k)
+			}
 		}
 	}
 	strSlice := func(name string, dst *[]string, set *bool) error {

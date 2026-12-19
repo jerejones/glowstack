@@ -21,7 +21,7 @@ import type {
 import { loadSite, wireSite } from './site.ts';
 import { store } from './store.ts';
 import { useTopic } from './useTopic.ts';
-import type { State } from './types.gen.ts';
+import type { ApplyReply, State } from './types.gen.ts';
 
 export type { Outcome, Pressed, Sent } from './http.ts';
 
@@ -118,12 +118,6 @@ function lifetimeOf(l: LifetimeSet | null | undefined): Body {
   return { ...(l.for ? { for: l.for } : {}), ...(l.until ? { until: l.until } : {}) };
 }
 
-function layerTargets(id: string): string[] {
-  const l = wire().house?.layers?.find((x) => x.id === id);
-  if (!l) return [];
-  return l.targets?.length ? [...l.targets] : l.target ? [l.target] : [];
-}
-
 /** A new library id from a name: its words, lower case, joined by dashes, made unique. */
 function newID(name: string, taken: readonly string[]): string {
   const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'new';
@@ -155,22 +149,24 @@ function presetBody(id: string): Body | null {
   };
 }
 
-/** putOn puts the try-on on the house: one undo step, sharing one drag_id. */
-async function putOn(): Promise<Outcome> {
-  const items = d.tryItems();
-  if (items.length === 0) return refuse('There is nothing to put on.', 'nothing');
-  const drag = randomID();
-  const ids: string[] = [];
-  // Bottom first, so the top item ends on top.
-  for (const it of [...items].reverse()) {
-    const body = { ...d.bodyOf(it), ...lifetimeOf(it.lifetime), drag_id: drag };
-    const out = it.edit ? await call('PATCH', `layers/${enc(it.edit)}`, { ...body, replace: true }) : await call('POST', 'layers', body);
-    if (out.kind !== 'done') return out;
-    // Off the try-on as soon as it is on the house, so a refusal later leaves only what is not on yet.
-    d.tryDrop(it.item);
-    ids.push(it.edit ?? (out.reply.data as { id?: string } | null)?.id ?? '');
+/** The try-on is top first. The apply request and its IDs are bottom first. */
+async function putOn({ only = false, expect }: TryOnPutOn): Promise<Outcome> {
+  if (expect !== undefined && expect !== store.getSnapshot().topics.mine?.tryon?.version) {
+    return refuse('The try-on has changed.', 'changed');
   }
-  return done(null, ids);
+  const submitted = d.tryItems();
+  if (submitted.length === 0) return refuse('There is nothing to put on.', 'nothing');
+  const items = submitted.toReversed().map((it) => ({
+    ...d.bodyOf(it), ...lifetimeOf(it.lifetime), ...(it.edit ? { edit: it.edit, replace: true } : {}),
+  }));
+  const out = await call('POST', 'layers/apply', { only, items });
+  if (out.kind !== 'done') return out;
+  const ids = (out.reply.data as ApplyReply | null)?.ids;
+  if (!Array.isArray(ids) || ids.length !== items.length || !ids.every((id) => typeof id === 'string' && id.length > 0)) {
+    return { kind: 'unconfirmed' };
+  }
+  d.tryApplied(submitted);
+  return withIds(out, ids);
 }
 
 function showEdit(show: string, text: string, fn: Parameters<typeof d.editShow>[2], item?: string): Outcome {
@@ -183,19 +179,17 @@ async function request(name: keyof CommandArgs, a: Body, opts: SendOptions): Pro
   const drag = opts.group ? { drag_id: opts.group } : {};
   switch (name) {
     case 'look.change': {
-      const targets = a.add ? [...new Set([...layerTargets(a.look as string), a.add as string])] : undefined;
       const place = a.place as { targets: string[] | null; except: string[] | null } | undefined;
       return call('PATCH', `layers/${enc(a.look as string)}`, {
         ...drag, ...(a.settings ? { params: a.settings } : {}),
-        ...(place ? { targets: place.targets ?? [], except: place.except ?? [] } : targets ? { targets } : {}),
+        ...(place ? { targets: place.targets ?? [], except: place.except ?? [] } : a.add ? { add_area: a.add } : {}),
         ...(a.lifetime ? lifetimeOf(a.lifetime as LifetimeSet) : {}),
       });
     }
     case 'look.take_off': {
       const id = a.look as string;
-      if (!a.place) return call('DELETE', `layers/${enc(id)}`);
-      const rest = layerTargets(id).filter((t) => t !== a.place);
-      return rest.length === 0 ? call('DELETE', `layers/${enc(id)}`) : call('PATCH', `layers/${enc(id)}`, { targets: rest });
+      if (a.place === undefined) return call('DELETE', `layers/${enc(id)}`);
+      return call('PATCH', `layers/${enc(id)}`, { remove_area: a.place });
     }
     case 'quick_light':
       return call('POST', 'layers', {
@@ -230,7 +224,7 @@ async function request(name: keyof CommandArgs, a: Body, opts: SendOptions): Pro
       d.tryClear();
       return done();
     case 'tryon.put_on':
-      return putOn();
+      return putOn(a as TryOnPutOn);
 
     case 'looks.save': {
       const it = a.look ? undefined : a.item ? d.tryItems().find((x) => x.item === a.item) : d.tryItems()[0];
