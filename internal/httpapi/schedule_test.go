@@ -101,6 +101,15 @@ func TestScheduleSavedAtPreviousTick(t *testing.T) {
 	if f.app.Stack.Len() != 1 || st.Night.Runs[0].Status != "on" || !st.Next["same"].Start.Equal(t0.AddDate(0, 0, 7)) {
 		t.Fatalf("same start on restart: %+v", st)
 	}
+	// After the layer expires and Glowstack restarts later, the old
+	// boundary start must stay unclassified rather than become Missed.
+	f.render(2 * time.Hour)
+	f.restart()
+	f.app.Schedule.Tick(f.clock.Now())
+	st = f.schedule()
+	if f.app.Stack.Len() != 0 || len(st.Night.Runs) != 1 || st.Night.Runs[0].Status != "" {
+		t.Fatalf("later restart fabricated outcome: %+v", st.Night)
+	}
 }
 
 func TestScheduleWaitingAndMissed(t *testing.T) {

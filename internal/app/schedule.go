@@ -198,7 +198,7 @@ func (s *Scheduler) Tick(now time.Time) {
 				if ok && !r.Start.IsZero() && r.Start.Add(ScheduleGrace).After(from.Add(-ScheduleGrace)) && !r.Start.After(now) {
 					moved = true
 				}
-				if !ok || !r.Runs || (!r.Start.After(from) && !r.Start.Equal(e.Armed)) || r.Start.After(now) || r.Start.Before(e.Armed) {
+				if !ok || !r.Runs || (!r.Start.After(from) && !(r.Start.Equal(from) && r.Start.Equal(e.Armed))) || r.Start.After(now) || r.Start.Before(e.Armed) {
 					continue
 				}
 				key := RunKey(e.ID, r.Start)
