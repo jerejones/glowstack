@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/schedule"
+	"github.com/jerejones/glowstack/internal/stack"
 )
 
 // ScheduleGrace is how late a start may be put on: within its minute.
@@ -60,9 +60,6 @@ type Scheduler struct {
 	// fired are the runs this boot put on (their look's id), missed the
 	// ones it did not (why), by runKey; both let go of a run a week old.
 	fired, missed map[string]runNote
-	// timedLooks are the looks on the house a run put on, so a change to
-	// one marks the screens; a look no longer on is let go at a tick.
-	timedLooks map[string]bool
 	// tick holds one tick at a time, from working out its runs to putting
 	// the last on, so two ticks (the runner's and a test's) never put one
 	// run on twice. It is taken before every other lock: a tick takes the
@@ -88,22 +85,11 @@ func (s *Scheduler) Attach(h ScheduleHooks) {
 		s.hooks = h
 		now := s.a.Clock.Now()
 		s.boot, s.since = now, now
-		s.fired, s.missed, s.timedLooks = map[string]runNote{}, map[string]runNote{}, map[string]bool{}
-		for _, l := range s.a.Stack.List() {
-			if l.Timed != nil {
-				s.timedLooks[l.ID] = true
-			}
-		}
-		// Any change to a look a run put on changes that run's status.
-		// This runs on the recording goroutine: memory only.
-		s.a.Journal.OnRecord(func(e journal.Entry) {
-			s.mu.Lock()
-			hit := false
-			for _, id := range e.IDs {
-				hit = hit || s.timedLooks[id]
-			}
-			s.mu.Unlock()
-			if hit {
+		s.fired, s.missed = map[string]runNote{}, map[string]runNote{}
+		// Includes expiry, removal and reinstatement of restored layers.
+		timed := func(l stack.Layer) bool { return l.Timed != nil }
+		s.a.Stack.OnEvent(func(e stack.Event) {
+			if slices.ContainsFunc(e.Layers, timed) || slices.ContainsFunc(e.Off, timed) || slices.ContainsFunc(e.Was, timed) {
 				h.Mark()
 			}
 		})
@@ -118,15 +104,13 @@ func (s *Scheduler) Boot() time.Time {
 	return s.boot
 }
 
-// Missed is why each run this boot missed, by RunKey.
-func (s *Scheduler) Missed() map[string]string {
+// Outcome reports only what the scheduler recorded this boot, by RunKey.
+func (s *Scheduler) Outcome(key string) (fired, missed bool, why string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := make(map[string]string, len(s.missed))
-	for k, v := range s.missed {
-		out[k] = v.said
-	}
-	return out
+	_, fired = s.fired[key]
+	n, missed := s.missed[key]
+	return fired, missed, n.said
 }
 
 // RunKey names one run of a timed look.
@@ -168,10 +152,7 @@ func (s *Scheduler) nextStart(now time.Time) time.Time {
 	doc, site, _ := s.hooks.Published()
 	next := now.Add(scheduleWake)
 	for _, e := range doc.Entries {
-		if !e.On {
-			continue
-		}
-		if r, ok := e.Next(now.Add(time.Second), site); ok && r.Start.Before(next) {
+		if r, ok := e.Next(now.Add(time.Nanosecond), site); ok && r.Start.Before(next) {
 			next = r.Start
 		}
 	}
@@ -201,7 +182,7 @@ func (s *Scheduler) Tick(now time.Time) {
 	// Whether a status may have moved: a start, or the end of its minute,
 	// passed, or the night changed. Only then are the screens told.
 	moved := false
-	if err == nil && now.After(since) {
+	if err == nil && !now.Before(since) {
 		// Runs further back than the history keeps are not looked for: a
 		// clock that jumps a month is a month of nothing.
 		from := since
@@ -217,7 +198,7 @@ func (s *Scheduler) Tick(now time.Time) {
 				if ok && !r.Start.IsZero() && r.Start.Add(ScheduleGrace).After(from.Add(-ScheduleGrace)) && !r.Start.After(now) {
 					moved = true
 				}
-				if !ok || !r.Runs || !r.Start.After(from) || r.Start.After(now) || r.Start.Before(e.Armed) {
+				if !ok || !r.Runs || (!r.Start.After(from) && !r.Start.Equal(e.Armed)) || r.Start.After(now) || r.Start.Before(e.Armed) {
 					continue
 				}
 				key := RunKey(e.ID, r.Start)
@@ -236,25 +217,11 @@ func (s *Scheduler) Tick(now time.Time) {
 		}
 		moved = moved || schedule.NightOf(since, site.Zone).Date != schedule.NightOf(now, site.Zone).Date
 	}
-	// What a week-old run came to is let go, and the looks no longer on.
+	// What a week-old run came to is let go.
 	for _, m := range []map[string]runNote{s.fired, s.missed} {
 		maps.DeleteFunc(m, func(_ string, n runNote) bool { return n.start.Before(now.Add(-runMemory)) })
 	}
-	looks := slices.Collect(maps.Keys(s.timedLooks))
 	s.mu.Unlock()
-	var gone []string
-	for _, id := range looks {
-		if _, live := s.a.Stack.Get(id); !live {
-			gone = append(gone, id)
-		}
-	}
-	if len(gone) > 0 {
-		s.mu.Lock()
-		for _, id := range gone {
-			delete(s.timedLooks, id)
-		}
-		s.mu.Unlock()
-	}
 	// The schedule's order is its keys': stable on the start.
 	slices.SortStableFunc(due, func(a, b dueRun) int { return a.run.Start.Compare(b.run.Start) })
 	for _, d := range due {
@@ -277,7 +244,6 @@ func (s *Scheduler) Fire(e schedule.Entry, r schedule.Run) {
 	switch code {
 	case "":
 		s.fired[key] = runNote{r.Start, id}
-		s.timedLooks[id] = true
 	case "changed":
 	case "early":
 		if !s.since.Before(r.Start) {

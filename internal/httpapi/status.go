@@ -164,12 +164,10 @@ func (api *API) nextTimed(v app.Snapshot) *NextTimed {
 	}
 	site := schedule.Site{Zone: zone, Where: where}
 	now := api.app.Clock.Now()
+	live := api.liveRuns()
 	var next *NextTimed
 	for _, e := range d.Entries {
-		if !e.On {
-			continue
-		}
-		r, ok := e.Next(now, site)
+		r, ok := api.nextRun(e, now, site, live)
 		if ok && !r.Start.IsZero() && (next == nil || r.Start.Before(next.Start)) {
 			next = &NextTimed{ID: e.ID, Preset: e.Look, Zone: e.Place, Start: r.Start, End: r.End}
 		}

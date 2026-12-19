@@ -313,19 +313,12 @@ export function nightNote(d: Pick<TimedLookDraft, 'start' | 'days'>): string | n
 
 /** What a timed look is doing on the page shown: its words in the list, and whether they need you (amber). */
 export interface Status {
-  /** The panel's heading for it: "On now" only for a run that is on (review 1, M6). */
-  heading: 'On now' | 'What it is doing';
+  heading: 'Running' | 'What it is doing';
   words: string;
   warn: boolean;
-  /** The panel's longer line: who took it off, why it was missed, what hides it. */
   detail: string | null;
-  /**
-   * The start its words name ("Starts at …", "First runs …", "Next: …"), or null: the run a reader of the list takes
-   * for its next one, which the panel's own first run is compared with (review 2, R2-M2: the words differ by
-   * status, the moment does not).
-   */
+  /** The next start named in the list, and the night that holds it. */
   at: string | null;
-  /** The page that holds the run its words name ("First runs …", "Next: …"); the panel steps there from another. */
   day: string | null;
   /**
    * Saved (or switched on) inside its own hours, now still inside them (FX5c, WR21): the panel says why it is not on
@@ -351,19 +344,6 @@ export function dayOf(date: string): string {
   return `${a.weekday}, ${a.month} ${a.day}`;
 }
 
-/**
- * statusOf is what a timed look is doing, in Tonight's words: On now; On, hidden; On, not showing; Ran 7:00 to
- * 10:00 pm; Taken off at 8:12 pm; Starts at 9:30 pm; Next: Fri at 9:30 pm; First runs Wed at 5:32 pm; Does not
- * run; Switched off; Missed; Waiting: no location. From its run on the page (the record for what ran) and the
- * house topic's look for one that is on.
- */
-export function statusOf(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone, located = true): Status {
-  const { inside = false, ...s } = statusWords(t, run, house, night, now, zone, located);
-  const ahead = /^(First runs|Next:) /.test(s.words);
-  const at = s.words.startsWith('Starts at ') ? (run?.start ?? null) : ahead ? (t.next?.start ?? null) : null;
-  return { heading: t.on && run?.status === 'on' ? 'On now' : 'What it is doing', ...s, at, day: ahead && at ? nightDateOf(Date.parse(at), zone) : null, inside };
-}
-
 /** Why a look saved inside its own hours is not on (FX5c, WR21), said once, in the panel: its start in the clock's words. */
 export const insideWhy = (start: string) => `Saved or switched on after its ${start} start, so it first runs at the next one.`;
 
@@ -375,51 +355,34 @@ function insideStart(t: TimedLook, now: number): number | null {
   return now >= a && now < b ? a : null;
 }
 
-function statusWords(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone, located: boolean): Omit<Status, 'heading' | 'at' | 'day' | 'inside'> & { inside?: boolean } {
-  if (!t.on) return { words: 'Switched off', warn: false, detail: 'Off keeps it here and stops it starting.' };
-  // Tied to sunset with no location (WS42, runWords's rule): it waits, and nothing is said of when it runs.
-  if (waitsForLocation(t.start, located) || run?.status === 'waiting' || (!run && t.problem && t.start.sunset !== undefined && !t.next)) return { words: WAITING, warn: true, detail: t.problem ?? null };
-  // Saved inside its own hours, which hold now (FX5c, WR21): the start that had passed is not made up. Whichever page
-  // is shown (review 1, M3), unless that page's run is on or is a record of what was: its next start, and why.
-  const inside = insideStart(t, now);
-  if (inside !== null && t.next?.start && !t.problem && (!run || run.status === 'upcoming' || run.status === 'does_not_run')) {
-    return { words: `First runs ${whenOf(Date.parse(t.next.start), now, zone)}`, warn: false, detail: insideWhy(timeOf(inside, zone)), inside: true };
-  }
-  if (run) {
-    switch (run.status) {
-      case 'on': {
-        const look = house.find((l) => l.id === run.look);
-        if (look?.showing === 'hidden') {
-          const by = joinNames((look.hidden_by ?? []).map((h) => h.name));
-          return { words: 'On, hidden', warn: true, detail: by ? `Hidden under ${by}` : 'Hidden under another look' };
-        }
-        if (look?.not_showing) return { words: 'On, not showing', warn: true, detail: `Not showing: ${look.not_showing.text}` };
-        return { words: 'On now', warn: false, detail: null };
-      }
-      case 'off': {
-        const range = run.start && run.end ? `${timeOf(Date.parse(run.start), zone)} to ${timeOf(Date.parse(run.end), zone)}` : '';
-        if (run.off && run.off.what !== 'expire') return { words: `Taken off at ${timeOf(Date.parse(run.off.at), zone)}`, warn: false, detail: `By ${run.off.by.label}` };
-        return { words: run.start && run.end && run.start !== run.end ? `Ran ${range}` : `Ran at ${run.start ? timeOf(Date.parse(run.start), zone) : ''}`, warn: false, detail: null };
-      }
-      case 'upcoming':
-        return { words: run.start ? `Starts at ${whenOf(Date.parse(run.start), now, zone)}` : 'Starts later', warn: false, detail: null };
-      case 'missed':
-        return { words: 'Missed', warn: true, detail: run.why ? `Missed: ${run.why}` : null };
-      case 'does_not_run':
-        return { words: 'Does not run', warn: false, detail: run.why ? `Does not run: ${run.why}` : null };
-      case 'switched_off':
-        return { words: 'Switched off', warn: false, detail: null };
-      case 'unknown':
-        return { words: 'Not known', warn: false, detail: run.why ?? null };
+/** What is known about this night's run. The switch only controls future starts. */
+export function statusOf(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from' | 'notes'>, now: number, zone: Zone, located = true): Status {
+  const note = night.notes?.[t.id];
+  const base: Status = { heading: 'What it is doing', words: '', warn: false, detail: note?.why ?? null, at: null, day: null, inside: false };
+  if (run?.status === 'on') {
+    const look = house.find((l) => l.id === run.look);
+    const running: Status = { ...base, heading: 'Running', words: 'Running' };
+    if (look?.showing === 'hidden') {
+      const by = joinNames((look.hidden_by ?? []).map((h) => h.name));
+      return { ...running, warn: true, detail: by ? `Hidden under ${by}` : 'Hidden under another look' };
     }
+    if (look?.not_showing) return { ...running, warn: true, detail: `Not showing: ${look.not_showing.text}` };
+    return running;
   }
-  if (t.problem) return { words: 'Does not run', warn: true, detail: t.problem };
-  if (t.next?.start) {
-    const at = whenOf(Date.parse(t.next.start), now, zone);
-    if (Date.parse(t.armed) <= Date.parse(night.from)) return { words: `Next: ${at}`, warn: false, detail: null };
-    return { words: `First runs ${at}`, warn: false, detail: null };
+  if (!t.on || note?.status === 'switched_off') return { ...base, words: 'Disabled', detail: SCHEDULE.switchSays };
+  if (run?.status === 'off') return { ...base, words: 'Finished' };
+  if (run?.status === 'missed') return { ...base, words: 'Missed', warn: true, detail: run.why ?? null };
+  if (run?.status === 'unknown') return base;
+  if (note?.status === 'waiting' || waitsForLocation(t.start, located) || run?.status === 'waiting' || (t.problem && t.start.sunset !== undefined && !t.next)) {
+    return { ...base, words: WAITING, warn: true, detail: note?.why ?? t.problem ?? SCHEDULE.noLocation };
   }
-  return { words: 'Does not run', warn: false, detail: null };
+  const at = t.next?.start ?? (run?.status === 'upcoming' ? run.start : null);
+  if (!at) return { ...base, detail: base.detail ?? t.problem ?? run?.why ?? null };
+  const inside = insideStart(t, now);
+  return {
+    ...base, words: `Upcoming · ${whenOf(Date.parse(at), now, zone)}`, at, day: nightDateOf(Date.parse(at), zone),
+    inside: inside !== null, detail: inside !== null ? insideWhy(timeOf(inside, zone)) : base.detail,
+  };
 }
 
 /** The order of the list: by when each starts on the page shown (or next), by the clock from noon. */

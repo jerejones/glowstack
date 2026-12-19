@@ -178,9 +178,15 @@ func (e Entry) Runs(n Night, s Site) []Run {
 	return out
 }
 
-// Next is the entry's first run that runs with a start at or after from,
+// Next is an enabled entry's first start at or after both from and Armed,
 // looking a year ahead; false if there is none.
 func (e Entry) Next(from time.Time, s Site) (Run, bool) {
+	if !e.On {
+		return Run{}, false
+	}
+	if from.Before(e.Armed) {
+		from = e.Armed
+	}
 	d := DateOf(from.In(s.Zone)).AddDays(-1)
 	for range 368 {
 		if r, ok := e.RunOn(d, s); ok && r.Runs && !r.Start.Before(from) {

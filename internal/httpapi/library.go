@@ -388,10 +388,15 @@ func listSchedule(_ *API, h app.Held) (any, error) {
 }
 
 func putTimed(api *API, h app.Held, by journal.By, id string, body []byte) (func(), error) {
-	var e schedule.Entry
-	if err := strictJSON(body, &e); err != nil {
+	// Armed belongs to the server, even when a client sends an entire entry back.
+	var bodyEntry struct {
+		schedule.Entry
+		Armed json.RawMessage `json:"armed"`
+	}
+	if err := strictJSON(body, &bodyEntry); err != nil {
 		return nil, err
 	}
+	e := bodyEntry.Entry
 	if e.ID != "" && e.ID != id {
 		return nil, errorf(http.StatusBadRequest, "id %q in the body is not %q", e.ID, id)
 	}
@@ -401,7 +406,11 @@ func putTimed(api *API, h app.Held, by journal.By, id string, body []byte) (func
 		return nil, err
 	}
 	d = d.Clone()
+	e.Armed = api.app.Clock.Now()
 	if old, i := d.Find(id); i >= 0 {
+		if !e.On {
+			e.Armed = old.Armed
+		}
 		e.Order = old.Order
 		d.Entries[i] = e
 	} else {

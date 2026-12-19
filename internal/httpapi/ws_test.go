@@ -14,7 +14,6 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/jerejones/glowstack/internal/frames"
-	"github.com/jerejones/glowstack/internal/httpserver"
 )
 
 // wsClient is a test connection to /api/v1/ws on a listening server.
@@ -27,11 +26,17 @@ type wsClient struct {
 func dialWS(t *testing.T, f *fixture) *wsClient {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	srv := httpserver.New("127.0.0.1:0", Mount)
+	srv := f.srv
 	done := make(chan struct{})
 	go func() { defer close(done); _ = srv.Service()(ctx, f.app) }()
 	t.Cleanup(func() { cancel(); <-done })
-	addr, err := srv.ListenAddr(ctx)
+	return connectWS(t, f)
+}
+
+func connectWS(t *testing.T, f *fixture) *wsClient {
+	t.Helper()
+	ctx := t.Context()
+	addr, err := f.srv.ListenAddr(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

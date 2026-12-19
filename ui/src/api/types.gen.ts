@@ -669,6 +669,7 @@ export interface ScheduleNight {
   to: string;
   sunset: string | null;
   runs: TimedRun[] | null;
+  notes?: Record<string, ScheduleNote>;
 }
 
 export interface TimedRun {
@@ -677,6 +678,8 @@ export interface TimedRun {
   start: string | null;
   end: string | null;
   runs: boolean;
+  status?: 'upcoming' | 'on' | 'off' | 'missed';
+  look?: string;
   why?: string;
 }
 
@@ -867,6 +870,11 @@ export interface PhotoStrip {
   lights: number;
   blocks: number;
   rest: number;
+}
+
+export interface ScheduleNote {
+  status?: 'switched_off' | 'waiting';
+  why?: string;
 }
 
 export interface Anchors {

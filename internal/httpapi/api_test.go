@@ -35,6 +35,7 @@ type fixture struct {
 	app    *app.App
 	clock  *clock.Manual
 	h      http.Handler
+	srv    *httpserver.Server
 	config string
 	data   string
 	pix    []color.Color // the last rendered frame
@@ -92,11 +93,12 @@ func (f *fixture) start() {
 		f.t.Fatal(err)
 	}
 	f.app = a
-	srv := httpserver.New("", Mount)
-	if err := srv.Mount(a); err != nil {
+	// Serve the same hub the scheduler attaches to when a test opens a socket.
+	f.srv = httpserver.New("127.0.0.1:0")
+	if err := Mount(a, f.srv); err != nil {
 		f.t.Fatal(err)
 	}
-	f.h = srv.Handler()
+	f.h = f.srv.Handler()
 	a.OnFrame(func(_ clock.Frame, buf *render.Buffer) { f.pix = append(f.pix[:0], buf.Pix...) })
 	porch, _ := a.Current().Layout.Area("porch")
 	shed, _ := a.Current().Layout.Area("shed")

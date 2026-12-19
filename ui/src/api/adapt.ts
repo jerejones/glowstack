@@ -305,12 +305,13 @@ export function healthOf(site: Site | null, h: WireHealth, power?: WirePower | n
 }
 
 const runOf = (r: WireRun): NonNullable<TimedLook['next']> => ({
-  timed: r.timed, date: r.date, start: r.start, end: r.end, status: r.runs ? 'upcoming' : 'does_not_run', ...(r.why ? { why: r.why } : {}),
+  timed: r.timed, date: r.date, start: r.start, end: r.end, status: r.status ?? (r.runs ? 'unknown' : 'does_not_run'),
+  ...(r.look ? { look: r.look } : {}), ...(r.why ? { why: r.why } : {}),
 });
 
 /** nightOf is a night as the API sends it (GET schedule/night, or the topic's) as the screens read it. */
 export function nightOf(n: ScheduleState['night']): ScheduleTopic['night'] {
-  return { date: n.date, from: n.from, to: n.to, sunset: n.sunset, runs: (n.runs ?? []).map(runOf), automation: [] };
+  return { date: n.date, from: n.from, to: n.to, sunset: n.sunset, runs: (n.runs ?? []).map(runOf), notes: n.notes ?? {}, automation: [] };
 }
 
 export function scheduleOf(site: Site | null, presets: readonly Preset[], s: ScheduleState): ScheduleTopic {

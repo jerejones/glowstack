@@ -65,13 +65,14 @@ test("the schedule carries where the house is, its night and each entry's next r
   const s: ScheduleState = {
     entries: [{ id: 't1', look: 'warm', place: 'porch', start: 'sunset', end: '22:00', on: true, armed: true } as never],
     location: { latitude: 1, longitude: 2, time_zone: 'Etc/UTC' }, location_from: 'here', time_zone: 'Etc/UTC',
-    night: { date: '2026-12-10', from: 'a', to: 'b', sunset: 's', runs: [{ timed: 't1', date: '2026-12-10', start: 'x', end: 'y', runs: false, why: 'off tonight' }] },
-    next: { t1: { timed: 't1', date: '2026-12-11', start: 'x', end: 'y', runs: true } },
+    night: { date: '2026-12-10', from: 'a', to: 'b', sunset: 's', runs: [], notes: { t1: { why: 'off tonight' } } },
+    next: { t1: { timed: 't1', date: '2026-12-11', start: 'x', end: 'y', runs: true, status: 'upcoming' } },
   };
   const t = scheduleOf(SITE, [], s);
   assert.equal(t.location_from, 'here');
   assert.equal(t.time_zone_from, 'site');
-  assert.equal(t.night.runs?.[0]?.status, 'does_not_run');
+  assert.deepEqual(t.night.runs, []);
+  assert.equal(t.night.notes?.t1?.why, 'off tonight');
   assert.equal(t.timed![0]!.next?.status, 'upcoming');
   assert.equal(t.timed![0]!.place_name, 'Porch');
 });
@@ -124,15 +125,24 @@ test("power: each controller's draw and outputs reach its health, an output at i
   assert.equal(eave!.held!.text, "You asked for 100%. Part of it shows 25%: a controller's output is at its limit.");
 });
 
-test('a night fetched for another day reads as the topic\'s: each run has its status', () => {
+test('night preserves all six states, keeps explanations separate, and leaves unknown starts unclassified', () => {
+  const run = { date: '2026-01-02', start: '2026-01-02T23:00:00Z', end: '2026-01-03T04:00:00Z', runs: true };
   const n = nightOf({
-    date: '2026-01-02', from: '2026-01-02T12:00:00Z', to: '2026-01-03T12:00:00Z', sunset: null,
+    date: run.date, from: '2026-01-02T12:00:00Z', to: '2026-01-03T12:00:00Z', sunset: null,
     runs: [
-      { timed: 't1', date: '2026-01-02', start: '2026-01-02T23:00:00Z', end: '2026-01-03T04:00:00Z', runs: true },
-      { timed: 't2', date: '2026-01-02', start: null, end: null, runs: false, why: 'Switched off.' },
+      { ...run, timed: 'a', status: 'upcoming' },
+      { ...run, timed: 'b', status: 'on', look: 'L3' },
+      { ...run, timed: 'c', status: 'off' },
+      { ...run, timed: 'd', status: 'missed', why: 'No such look' },
+      { ...run, timed: 'e' },
     ],
+    notes: { f: { status: 'switched_off' }, g: { status: 'waiting', why: 'Set the location' } },
   });
-  assert.deepEqual(n.runs?.map((r) => [r.timed, r.status, r.why]), [['t1', 'upcoming', undefined], ['t2', 'does_not_run', 'Switched off.']]);
+  assert.deepEqual(n.runs?.map((r) => r.status), ['upcoming', 'on', 'off', 'missed', 'unknown']);
+  assert.equal(n.runs?.[1]?.look, 'L3');
+  assert.equal(n.runs?.[3]?.why, 'No such look');
+  assert.equal(n.notes?.f?.status, 'switched_off');
+  assert.deepEqual(n.notes?.g, { status: 'waiting', why: 'Set the location' });
   assert.deepEqual(n.automation, []);
 });
 

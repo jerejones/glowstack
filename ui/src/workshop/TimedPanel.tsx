@@ -396,7 +396,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, sho
               </dd>
             )}
             {/* Its next start, unless its words already name it (review 1, N2: said once). */}
-            {t.next?.start && run?.status !== 'upcoming' && status.at !== t.next.start && (
+            {t.next?.start && status.at !== t.next.start && (
               <>
                 <dt>Next</dt>
                 <dd>{whenOf(Date.parse(t.next.start), now, z)}</dd>

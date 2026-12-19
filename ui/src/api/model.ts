@@ -386,6 +386,7 @@ export interface ScheduleNight {
   to: string;
   sunset: string | null;
   runs: TimedRun[] | null;
+  notes?: Record<string, { status?: 'switched_off' | 'waiting'; why?: string }>;
   automation: AutomationChange[] | null;
 }
 
@@ -926,7 +927,6 @@ export interface TimedRun {
   end: string | null;
   status: 'upcoming' | 'on' | 'off' | 'missed' | 'does_not_run' | 'waiting' | 'switched_off' | 'unknown';
   look?: string;
-  off?: TimedOff;
   why?: string;
 }
 
@@ -1247,13 +1247,6 @@ export interface TimedStart {
 export interface TimedEnd {
   at?: string;
   for?: string;
-}
-
-export interface TimedOff {
-  at: string;
-  by: Source;
-  what: string;
-  text: string;
 }
 
 export interface Cursor {

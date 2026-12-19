@@ -89,6 +89,9 @@ func (api *API) fireTimed(e schedule.Entry, r schedule.Run) (id, code, text stri
 	case t.Sub(r.Start) > app.ScheduleGrace:
 		return "", "late", "Glowstack couldn't put it on until " + schedule.Words(t.In(zone)) + ", past its minute"
 	}
+	if id := api.liveRuns()[app.RunKey(cur.ID, r.Start)]; id != "" {
+		return id, "", ""
+	}
 	l := stack.Layer{Owner: stack.OwnerSchedule, Preset: cur.Look, Seed: rand.Uint64() | 1,
 		Lifetime: stack.Lifetime{Until: r.End}, Timed: &stack.Timed{Entry: cur.ID, Starts: r.Start, Ends: r.End}}
 	if cur.Brightness != nil {
@@ -116,25 +119,34 @@ type ScheduleState struct {
 
 // ScheduleNight is tonight, noon to noon, with sunset and its runs.
 type ScheduleNight struct {
-	Date   string     `json:"date"`
-	From   time.Time  `json:"from"`
-	To     time.Time  `json:"to"`
-	Sunset *time.Time `json:"sunset"`
-	Runs   []TimedRun `json:"runs"`
+	Date   string                  `json:"date"`
+	From   time.Time               `json:"from"`
+	To     time.Time               `json:"to"`
+	Sunset *time.Time              `json:"sunset"`
+	Runs   []TimedRun              `json:"runs"`
+	Notes  map[string]ScheduleNote `json:"notes,omitempty"`
 }
 
-// TimedRun is one run of a timed look, or why it does not run.
+// ScheduleNote explains a missing run without inventing a start time.
+type ScheduleNote struct {
+	Status string `json:"status,omitempty" ts:"'switched_off' | 'waiting'"`
+	Why    string `json:"why,omitempty"`
+}
+
+// TimedRun has no status for a past start with no record this boot.
 type TimedRun struct {
-	Timed string     `json:"timed"`
-	Date  string     `json:"date"`
-	Start *time.Time `json:"start"`
-	End   *time.Time `json:"end"`
-	Runs  bool       `json:"runs"`
-	Why   string     `json:"why,omitempty"`
+	Timed  string     `json:"timed"`
+	Date   string     `json:"date"`
+	Start  *time.Time `json:"start"`
+	End    *time.Time `json:"end"`
+	Runs   bool       `json:"runs"`
+	Status string     `json:"status,omitempty" ts:"'upcoming' | 'on' | 'off' | 'missed'"`
+	Look   string     `json:"look,omitempty"`
+	Why    string     `json:"why,omitempty"`
 }
 
-func timedRun(id string, r schedule.Run) TimedRun {
-	out := TimedRun{Timed: id, Date: r.Date.String(), Runs: r.Runs, Why: r.Why}
+func timedRun(id string, r schedule.Run, status string) TimedRun {
+	out := TimedRun{Timed: id, Date: r.Date.String(), Runs: r.Runs, Status: status, Why: r.Why}
 	if !r.Start.IsZero() {
 		out.Start, out.End = &r.Start, &r.End
 	}
@@ -147,8 +159,9 @@ func (api *API) scheduleState() (ScheduleState, error) {
 		return ScheduleState{}, err
 	}
 	now := api.app.Clock.Now()
+	live, timed := api.liveTimed()
 	out := ScheduleState{Entries: doc.Entries, Location: site.Where, TimeZone: site.Zone.String(),
-		Night: scheduleNight(doc, site, schedule.NightOf(now, site.Zone)), Next: map[string]TimedRun{}}
+		Night: api.scheduleNight(doc, site, schedule.NightOf(now, site.Zone), now, live, timed), Next: map[string]TimedRun{}}
 	switch {
 	case doc.Location != nil:
 		out.LocationFrom = "here"
@@ -159,24 +172,91 @@ func (api *API) scheduleState() (ScheduleState, error) {
 		out.Entries = []schedule.Entry{}
 	}
 	for _, e := range out.Entries {
-		if r, ok := e.Next(now, site); ok {
-			out.Next[e.ID] = timedRun(e.ID, r)
+		if r, ok := api.nextRun(e, now, site, live); ok {
+			out.Next[e.ID] = timedRun(e.ID, r, "upcoming")
 		}
 	}
 	return out, nil
 }
 
+// A tick exactly at the start can already have accounted for it.
+func (api *API) nextRun(e schedule.Entry, now time.Time, site schedule.Site, live map[string]string) (schedule.Run, bool) {
+	r, ok := e.Next(now, site)
+	if ok && r.Start.Equal(now) {
+		key := app.RunKey(e.ID, r.Start)
+		if fired, missed, _ := api.app.Schedule.Outcome(key); fired || missed || live[key] != "" {
+			return e.Next(now.Add(time.Nanosecond), site)
+		}
+	}
+	return r, ok
+}
+
+// liveRuns includes timed layers loaded from the saved stack.
+func (api *API) liveRuns() map[string]string {
+	live, _ := api.liveTimed()
+	return live
+}
+
+func (api *API) liveTimed() (map[string]string, []stack.Layer) {
+	live := map[string]string{}
+	var timed []stack.Layer
+	for _, l := range api.app.Stack.List() {
+		if t := l.Timed; t != nil {
+			live[app.RunKey(t.Entry, t.Starts)] = l.ID
+			timed = append(timed, l)
+		}
+	}
+	return live, timed
+}
+
 // scheduleNight is one night, noon to noon, with its sunset and runs.
-func scheduleNight(doc schedule.Doc, site schedule.Site, n schedule.Night) ScheduleNight {
-	out := ScheduleNight{Date: n.Date.String(), From: n.From, To: n.To, Runs: []TimedRun{}}
+func (api *API) scheduleNight(doc schedule.Doc, site schedule.Site, n schedule.Night, now time.Time, live map[string]string, timed []stack.Layer) ScheduleNight {
+	out := ScheduleNight{Date: n.Date.String(), From: n.From, To: n.To, Runs: []TimedRun{}, Notes: map[string]ScheduleNote{}}
 	if w := site.Where; w != nil {
 		if s, ok := schedule.Sunset(n.Date, w.Latitude, w.Longitude, site.Zone); ok {
 			out.Sunset = &s
 		}
 	}
 	for _, e := range doc.Entries {
+		switch {
+		case !e.On:
+			out.Notes[e.ID] = ScheduleNote{Status: "switched_off"}
+		case e.Start.Sunset != nil && site.Where == nil:
+			out.Notes[e.ID] = ScheduleNote{Status: "waiting", Why: schedule.NoLocation}
+			for _, l := range timed {
+				if t := l.Timed; t != nil && t.Entry == e.ID && !t.Starts.Before(n.From) && t.Starts.Before(n.To) {
+					s, end := t.Starts, t.Ends
+					out.Runs = append(out.Runs, TimedRun{Timed: e.ID, Date: n.Date.String(), Start: &s, End: &end, Runs: true, Status: "on", Look: l.ID})
+				}
+			}
+			continue
+		}
 		for _, r := range e.Runs(n, site) {
-			out.Runs = append(out.Runs, timedRun(e.ID, r))
+			key := app.RunKey(e.ID, r.Start)
+			run := timedRun(e.ID, r, "")
+			fired, missed, why := api.app.Schedule.Outcome(key)
+			switch {
+			case live[key] != "":
+				// Switching off future starts leaves the current layer alone.
+				run.Status, run.Look = "on", live[key]
+			case !e.On:
+				continue
+			case fired:
+				run.Status = "off"
+			case missed:
+				run.Status, run.Why = "missed", why
+			case !r.Runs:
+				out.Notes[e.ID] = ScheduleNote{Why: r.Why}
+				continue
+			case r.Start.Before(e.Armed):
+				if e.Armed.Before(r.End) {
+					out.Notes[e.ID] = ScheduleNote{Why: "Saved or switched on after its start."}
+				}
+				continue
+			case !r.Start.Before(now):
+				run.Status = "upcoming"
+			}
+			out.Runs = append(out.Runs, run)
 		}
 	}
 	return out
@@ -193,7 +273,8 @@ func (api *API) night(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return httpserver.WriteJSON(w, http.StatusOK, scheduleNight(doc, site, schedule.NightFor(d, site.Zone)))
+	live, timed := api.liveTimed()
+	return httpserver.WriteJSON(w, http.StatusOK, api.scheduleNight(doc, site, schedule.NightFor(d, site.Zone), api.app.Clock.Now(), live, timed))
 }
 
 // ScheduleCheckReply is what Save is told first about a draft timed look:
@@ -231,10 +312,10 @@ func (api *API) checkTimed(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	e.On = true
+	e.On, e.Armed = true, time.Time{}
 	now := api.app.Clock.Now()
 	if run, ok := e.Next(now, site); ok {
-		t := timedRun(body.Timed, run)
+		t := timedRun(body.Timed, run, "upcoming")
 		out.First = &t
 	}
 	for _, k := range e.Skips(schedule.DateOf(now.In(site.Zone)), 365, site) {

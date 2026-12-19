@@ -115,23 +115,22 @@ test('what a timed look is doing, in Tonight’s words, from its run and the hou
   const on = run('t1', '2026-11-10T17:33:00+01:00', '2026-11-10T23:00:00+01:00', 'on');
   on.look = 'L1';
   const look = (more: Partial<HouseLook>) => ({ id: 'L1', showing: 'all', hidden_by: null, not_showing: null, ...more }) as HouseLook;
-  assert.deepEqual(s(timedLook(), on, [look({})]), ['On now', false, null]);
-  assert.deepEqual(s(timedLook(), on, [look({ showing: 'hidden', hidden_by: [{ id: 'L2', name: 'Standard night' }] as never })]), ['On, hidden', true, 'Hidden under Standard night']);
-  assert.deepEqual(s(timedLook(), on, [look({ not_showing: { step: 'dimmers', cause: 'x', text: 'the dimmers are at 0%' } })]), ['On, not showing', true, 'Not showing: the dimmers are at 0%']);
+  assert.deepEqual(s(timedLook(), on, [look({})]), ['Running', false, null]);
+  assert.deepEqual(s(timedLook(), on, [look({ showing: 'hidden', hidden_by: [{ id: 'L2', name: 'Standard night' }] as never })]), ['Running', true, 'Hidden under Standard night']);
+  assert.deepEqual(s(timedLook(), on, [look({ not_showing: { step: 'dimmers', cause: 'x', text: 'the dimmers are at 0%' } })]), ['Running', true, 'Not showing: the dimmers are at 0%']);
   const ran = run('t1', '2026-11-10T19:00:00+01:00', '2026-11-10T22:00:00+01:00', 'off');
-  ran.off = { at: '2026-11-10T22:00:00+01:00', by: { kind: 'schedule', label: 'Schedule' }, what: 'expire', text: '' };
-  assert.deepEqual(s(timedLook(), ran), ['Ran 7:00 pm to 10:00 pm', false, null]);
-  ran.off = { at: '2026-11-10T20:12:00+01:00', by: { kind: 'screen', label: 'Kitchen tablet' }, what: 'take_off', text: '' };
-  assert.deepEqual(s(timedLook(), ran), ['Taken off at 8:12 pm', false, 'By Kitchen tablet']);
-  assert.deepEqual(s(timedLook(), run('t1', '2026-11-10T23:30:00+01:00', '2026-11-11T01:00:00+01:00')), ['Starts at 11:30 pm', false, null]);
+  assert.deepEqual(s(timedLook(), ran), ['Finished', false, null]);
+  assert.deepEqual(s(timedLook(), { ...ran, status: 'unknown' }), ['', false, null]);
+  assert.deepEqual(s(timedLook({ on: false }), on), ['Running', false, null]);
+  assert.deepEqual(s(timedLook(), run('t1', '2026-11-10T23:30:00+01:00', '2026-11-11T01:00:00+01:00')), ['Upcoming · 11:30 pm', false, null]);
   const missed = run('t1', '2026-11-10T17:33:00+01:00', '2026-11-10T23:00:00+01:00', 'missed');
   missed.why = 'Glowstack was not running at 5:33 pm';
-  assert.deepEqual(s(timedLook(), missed), ['Missed', true, 'Missed: Glowstack was not running at 5:33 pm']);
-  assert.deepEqual(s(timedLook({ on: false })), ['Switched off', false, 'Off keeps it here and stops it starting.']);
+  assert.deepEqual(s(timedLook(), missed), ['Missed', true, 'Glowstack was not running at 5:33 pm']);
+  assert.deepEqual(s(timedLook({ on: false })), ['Disabled', false, 'Off keeps it here and stops it starting.']);
   const next = { ...run('t1', '2026-11-13T21:30:00+01:00', '2026-11-13T23:00:00+01:00') };
-  assert.deepEqual(s(timedLook({ next })), ['Next: Fri at 9:30 pm', false, null]);
+  assert.deepEqual(s(timedLook({ next })), ['Upcoming · Fri at 9:30 pm', false, null]);
   // Added after this page's start: it was not missed, and says when it first runs.
-  assert.deepEqual(s(timedLook({ next, armed: '2026-11-10T22:20:00+01:00' })), ['First runs Fri at 9:30 pm', false, null]);
+  assert.deepEqual(s(timedLook({ next, armed: '2026-11-10T22:20:00+01:00' })), ['Upcoming · Fri at 9:30 pm', false, null]);
   // FX5c, WR21: added inside its own hours, now still inside them: the list says when it first runs; the panel says
   // why it is not on, once, in the clock's words (detail; review 1, N2), and where a look is put on now (inside). It
   // is decided by the clock, whichever page is shown (review 1, M3): read after noon on the next page, and on the
@@ -145,14 +144,14 @@ test('what a timed look is doing, in Tonight’s words, from its run and the hou
   const afterNoon = { from: '2026-11-10T12:00:00+01:00' };
   const onNow = run('t1', '2026-11-10T21:30:00+01:00', '2026-11-10T23:00:00+01:00', 'on');
   const rows: [string, TimedLook, TimedRun | undefined, Pick<ScheduleNight, 'from'>, number, Partial<ReturnType<typeof statusOf>>][] = [
-    ['added inside its own hours', addedInside, undefined, NIGHT, NOW, { words: 'First runs Fri at 9:30 pm', detail: why, inside: true, day: '2026-11-13', at: next.start }],
-    ['on the page of its first run, upcoming', addedInside, { ...next, date: '2026-11-13' }, { from: '2026-11-13T12:00:00+01:00' }, NOW, { words: 'First runs Fri at 9:30 pm', detail: why, inside: true, day: '2026-11-13' }],
-    ['read after noon, saved before it', savedBeforeNoon, undefined, afterNoon, at('2026-11-10T12:15:00+01:00'), { words: 'First runs Wed at 11:00 am', detail: 'Saved or switched on after its 11:00 am start, so it first runs at the next one.', inside: true, day: '2026-11-10' }],
-    ['a run on now is not given the reason', addedInside, onNow, NIGHT, NOW, { words: 'On now', detail: null, inside: false }],
-    ['its hours over since', addedInside, undefined, NIGHT, at('2026-11-10T23:05:00+01:00'), { words: 'First runs Fri at 9:30 pm', detail: null, inside: false, day: '2026-11-13' }],
-    ['added before its start', timedLook({ next, armed: '2026-11-10T20:00:00+01:00' }), undefined, NIGHT, NOW, { words: 'First runs Fri at 9:30 pm', detail: null, inside: false }],
-    ['armed before the page', timedLook({ next }), undefined, NIGHT, NOW, { words: 'Next: Fri at 9:30 pm', inside: false, day: '2026-11-13' }],
-    ['a start after midnight is the page before', timedLook({ next: run('t1', '2026-11-14T00:30:00+01:00', '2026-11-14T01:00:00+01:00') }), undefined, NIGHT, NOW, { words: 'Next: Sat at 12:30 am', day: '2026-11-13' }],
+    ['added inside its own hours', addedInside, undefined, NIGHT, NOW, { words: 'Upcoming · Fri at 9:30 pm', detail: why, inside: true, day: '2026-11-13', at: next.start }],
+    ['on the page of its first run, upcoming', addedInside, { ...next, date: '2026-11-13' }, { from: '2026-11-13T12:00:00+01:00' }, NOW, { words: 'Upcoming · Fri at 9:30 pm', detail: why, inside: true, day: '2026-11-13' }],
+    ['read after noon, saved before it', savedBeforeNoon, undefined, afterNoon, at('2026-11-10T12:15:00+01:00'), { words: 'Upcoming · Wed at 11:00 am', detail: 'Saved or switched on after its 11:00 am start, so it first runs at the next one.', inside: true, day: '2026-11-10' }],
+    ['a run on now is not given the reason', addedInside, onNow, NIGHT, NOW, { words: 'Running', detail: null, inside: false }],
+    ['its hours over since', addedInside, undefined, NIGHT, at('2026-11-10T23:05:00+01:00'), { words: 'Upcoming · Fri at 9:30 pm', detail: null, inside: false, day: '2026-11-13' }],
+    ['added before its start', timedLook({ next, armed: '2026-11-10T20:00:00+01:00' }), undefined, NIGHT, NOW, { words: 'Upcoming · Fri at 9:30 pm', detail: null, inside: false }],
+    ['armed before the page', timedLook({ next }), undefined, NIGHT, NOW, { words: 'Upcoming · Fri at 9:30 pm', inside: false, day: '2026-11-13' }],
+    ['a start after midnight is the page before', timedLook({ next: run('t1', '2026-11-14T00:30:00+01:00', '2026-11-14T01:00:00+01:00') }), undefined, NIGHT, NOW, { words: 'Upcoming · Sat at 12:30 am', day: '2026-11-13' }],
     ['on tonight: no step', timedLook(), undefined, NIGHT, NOW, { day: null, inside: false }],
   ];
   for (const [name, t, r, night, now, want] of rows) {
@@ -240,18 +239,18 @@ test('Save is disabled with the reason until the timed look can be saved', () =>
   assert.equal(formProblem({ ...f, look: 'x' }), null);
 });
 
-test('review 1, M6: the panel’s heading is “On now” only for a run that is on', () => {
+test('the panel says Running for a live run regardless of the switch', () => {
   const on = run('t1', '2026-11-10T17:33:00+01:00', '2026-11-10T23:00:00+01:00', 'on');
   on.look = 'L1';
   const house = [{ id: 'L1', showing: 'all', hidden_by: null, not_showing: null } as unknown as HouseLook];
   const missed = { ...run('t1', '2026-11-10T17:33:00+01:00', '2026-11-10T23:00:00+01:00', 'missed'), why: 'Glowstack was not running' };
   const waiting = { timed: 't1', date: '2026-11-10', start: null, end: null, status: 'waiting' } as TimedRun;
   const h = (t: TimedLook, r?: TimedRun) => statusOf(t, r, house, NIGHT, NOW, Z).heading;
-  assert.equal(h(timedLook(), on), 'On now');
+  assert.equal(h(timedLook(), on), 'Running');
   assert.equal(h(timedLook(), missed), 'What it is doing');
   assert.equal(h(timedLook({ start: { sunset: 0 } }), waiting), 'What it is doing');
   assert.equal(h(timedLook({ start: { sunset: 0 }, problem: 'no location' })), 'What it is doing');
-  assert.equal(h(timedLook({ on: false }), on), 'What it is doing');
+  assert.equal(h(timedLook({ on: false }), on), 'Running');
 });
 
 test('review 1, M1: an open form keeps the version it was read from; another screen’s save under typed fields is a choice, never a mix', async () => {
@@ -417,21 +416,18 @@ test('WS67: with no location, the offer to set it takes the room beside Now on t
   assert.deepEqual(layFlags([{ key: 'offer', x: 0, width: 300, lead: 0, fixed: true }, { key: 'now', x: 600, width: 90, lead: 0 }], 1000), [{ key: 'offer', side: 'right', row: 0 }, { key: 'now', side: 'right', row: 0 }]);
 });
 
-// Review 2, R2-M2: the list's words differ by status ("Starts at" tonight, "First runs", "Next:"); the moment they
-// name is the status's at, the one the panel's own first run is compared with. A status naming no next run has none.
-test('R2-M2: the moment each of the list’s statuses names', () => {
-  const next = '2026-11-12T17:31:00+01:00';
-  const t = { id: 't1', on: true, start: { sunset: 0 }, end: { at: '23:00' }, problem: null, next: { start: next }, armed: '2026-11-01T12:00:00+01:00' } as unknown as TimedLook;
-  const upcoming = run('t1', '2026-11-10T17:33:00+01:00', '2026-11-10T23:00:00+01:00', 'upcoming');
-  const s = statusOf(t, upcoming, [], NIGHT, NOW, Z);
-  assert.match(s.words, /^Starts at /);
-  assert.equal(s.at, upcoming.start, 'tonight’s run: its start');
-  const armedLater = { ...t, armed: '2026-11-11T12:00:00+01:00' } as TimedLook;
-  assert.match(statusOf(armedLater, undefined, [], NIGHT, NOW, Z).words, /^First runs /);
-  assert.equal(statusOf(armedLater, undefined, [], NIGHT, NOW, Z).at, next);
-  assert.match(statusOf(t, undefined, [], NIGHT, NOW, Z).words, /^Next: /);
-  assert.equal(statusOf(t, undefined, [], NIGHT, NOW, Z).at, next);
-  for (const st of ['off', 'missed', 'does_not_run'] as const) assert.equal(statusOf(t, run('t1', '2026-11-10T17:33:00+01:00', '2026-11-10T23:00:00+01:00', st), [], NIGHT, NOW, Z).at, null, st);
+test('Upcoming names the next eligible start, separately from explanations and past outcomes', () => {
+  const next = run('t1', '2026-11-12T17:31:00+01:00', '2026-11-12T23:00:00+01:00');
+  const t = timedLook({ next, start: { sunset: 0 } });
+  const night = { ...NIGHT, notes: { t1: { why: 'Saved or switched on after its start.' } } };
+  const s = statusOf(t, undefined, [], night, NOW, Z);
+  assert.equal(s.words, 'Upcoming · Thu at 5:31 pm');
+  assert.equal(s.at, next.start);
+  assert.equal(s.detail, night.notes.t1.why);
+  for (const status of ['off', 'missed', 'unknown'] as const) {
+    const past = run('t1', '2026-11-10T17:33:00+01:00', '2026-11-10T23:00:00+01:00', status);
+    assert.equal(statusOf(t, past, [], NIGHT, NOW, Z).at, null, status);
+  }
   assert.equal(statusOf(t, undefined, [], NIGHT, NOW, Z, false).at, null, 'waiting: no moment');
 });
 
